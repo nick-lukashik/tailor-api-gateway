@@ -1,8 +1,8 @@
 {
-    "name": "nest-starter",
+    "name": "tailor-api-gateway",
     "version": "0.1.0",
     "private": true,
-    "description": "NestJS service starter: HTTP, config, logs, health, metrics, Postgres + Drizzle",
+    "description": "Tailor gateway API: the single entry of the web, checks the person and passes requests to the Tailor services",
     "type": "module",
     "packageManager": "pnpm@12.23.0",
     "engines": {
