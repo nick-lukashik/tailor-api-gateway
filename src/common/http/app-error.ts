@@ -3,8 +3,16 @@ import { z } from 'zod'
 /** Stable machine-readable error codes of the HTTP contract and their statuses. */
 export const errorStatus = {
     VALIDATION_FAILED: 400,
+    /** No valid access token: refresh and retry, or sign in. */
+    UNAUTHORIZED: 401,
+    /** A valid token without what the route needs: a role or a permission. */
+    FORBIDDEN: 403,
     NOT_FOUND: 404,
+    /** The change is based on a state that is no longer current. */
+    CONFLICT: 409,
     PAYLOAD_TOO_LARGE: 413,
+    /** Valid input that cannot be turned into the result asked for. */
+    UNPROCESSABLE: 422,
     RATE_LIMITED: 429,
     INTERNAL: 500,
     /** A dependency is down or over its time budget (lock, statement, pool wait); safe to retry later. */
@@ -44,18 +52,36 @@ export const errorBodySchema = z
     })
 export type ErrorBody = z.infer<typeof errorBodySchema>
 
+export type AppErrorOptions = {
+    cause?: unknown
+    /** Seconds for the `retry-after` header: when a retry may succeed. */
+    retryAfterSec?: number
+    /** Machine-readable fields added to the body next to the contract ones, e.g. `currentVersion` of a conflict. */
+    extra?: Record<string, string | number | boolean | null>
+}
+
 /** A domain error with a stable code. Its message goes to clients: no secrets, SQL or stack. */
 export class AppError extends Error {
+    readonly retryAfterSec?: number
+    readonly extra?: AppErrorOptions['extra']
+
     constructor(
         readonly code: ErrorCode,
         message: string,
         readonly details?: ErrorDetail[],
-        options?: {
-            cause?: unknown
-        },
+        options?: AppErrorOptions,
     ) {
-        super(message, options)
+        super(
+            message,
+            options?.cause === undefined
+                ? undefined
+                : {
+                      cause: options.cause,
+                  },
+        )
         this.name = 'AppError'
+        this.retryAfterSec = options?.retryAfterSec
+        this.extra = options?.extra
     }
 
     get status(): number {
