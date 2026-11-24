@@ -4,15 +4,15 @@ import { errorBodySchema } from '../http/app-error.js'
 
 const descriptions: Record<number, string> = {
     400: 'Validation failed (VALIDATION_FAILED)',
-    401: 'No valid access token (UNAUTHORIZED)',
+    401: 'No valid access token, or no service token on an internal route (UNAUTHORIZED)',
     403: 'The token lacks the tailor role (FORBIDDEN)',
     404: 'Not found (NOT_FOUND)',
-    409: 'Based on a version that is no longer current (CONFLICT)',
+    409: 'Not in a state that allows this, or based on a version that is no longer current (CONFLICT)',
     413: 'Request body over 1 MiB (PAYLOAD_TOO_LARGE)',
-    422: 'The profile does not make a CV: what is missing, a TeX error or too many pages (UNPROCESSABLE)',
+    422: 'Valid input that cannot be processed (UNPROCESSABLE)',
     429: 'Rate limited (RATE_LIMITED)',
     500: 'Internal error (INTERNAL)',
-    503: 'A dependency (Postgres, the identity keys, the PDF tool) busy, over its time budget or down, retry later (UNAVAILABLE)',
+    503: 'A service behind the gateway or the identity keys busy, over a time budget or down, retry later (UNAVAILABLE)',
     504: 'Request over its budget, 10 s unless the route says otherwise (TIMEOUT)',
 }
 

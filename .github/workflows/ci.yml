@@ -1,7 +1,7 @@
 name: ci
 
 # The org reusable workflows (nick-lukashik/.github, docs/ci.md): pnpm verify
-# with a Postgres service container and the image, then the gitops deploy PR.
+# (no service containers) and the image, then the gitops deploy PR.
 # Referenced by the moving major tag @v1, never @master (service contract);
 # breaking changes go to @v2.
 
@@ -21,9 +21,7 @@ jobs:
             packages: write
         with:
             kind: api
-            # Only what the service uses, exported as TEST_DATABASE_URL (and
-            # TEST_REDIS_URL, TEST_RABBITMQ_URL once added): test/global-setup.ts.
-            services: postgres
+            # No service containers: the tests use stand-ins for the services behind.
             # @nick-lukashik/auth from GitHub Packages.
             github-packages: true
             publish: ${{ !github.event.repository.is_template }}

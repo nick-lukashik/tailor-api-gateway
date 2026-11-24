@@ -27,10 +27,6 @@ export default defineConfig({
                     include: [
                         'test/**/*.test.ts',
                     ],
-                    // Real Postgres: started once, shared by every file.
-                    globalSetup: [
-                        'test/global-setup.ts',
-                    ],
                     fileParallelism: false,
                     testTimeout: 30_000,
                     hookTimeout: 180_000,

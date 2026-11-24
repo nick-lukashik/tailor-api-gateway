@@ -50,25 +50,12 @@ export function configureApp(app: NestExpressApplication) {
             exceptionFactory: validationException,
         }),
     )
-    const databaseFailures = metrics.counter({
-        name: 'http_server_database_failures_total',
-        help: 'Requests answered 503 because Postgres was over a time budget or unavailable, by reason.',
-        labelNames: [
-            'reason',
-        ],
-    })
-    app.useGlobalFilters(
-        new ErrorFilter(reason =>
-            databaseFailures.inc({
-                reason,
-            }),
-        ),
-    )
+    app.useGlobalFilters(new ErrorFilter())
     const timeouts = metrics.counter({
         name: 'http_server_request_timeouts_total',
         help: 'Requests answered 504 because they exceeded the whole-request budget.',
     })
-    // 10 s for every route but those with their own @RequestBudget (the master CV PDF).
+    // 10 s for every route but those with their own @RequestBudget (the master CV PDF, which waits for the PDF tool).
     app.useGlobalInterceptors(new RouteBudgetInterceptor(app.get(Reflector), REQUEST_TIMEOUT_MS, () => timeouts.inc()))
     app.setGlobalPrefix('api', {
         exclude: [

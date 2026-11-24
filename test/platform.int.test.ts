@@ -19,16 +19,19 @@ describe('health, OpenAPI, metrics', () => {
         expect(res.headers['x-app-version']).toBe('test')
     })
 
-    it('ready reports Postgres', async () => {
+    it('ready reports the four services behind, none of them required', async () => {
         const res = await t.http().get('/health/ready')
         expect(res.status).toBe(200)
         expect(res.body.status).toBe('ok')
-        expect(Object.keys(res.body.info)).toEqual([
-            'postgres',
+        expect(Object.keys(res.body.info).sort()).toEqual([
+            'catalog',
+            'parser',
+            'profile',
+            'sources',
         ])
     })
 
-    it('ready answers 503 while a dependency is down', async () => {
+    it('ready answers 503 while a required dependency is down', async () => {
         t.app.get(HealthRegistry).register('broken', async () => {
             throw new Error('connection refused')
         })
@@ -40,31 +43,70 @@ describe('health, OpenAPI, metrics', () => {
         })
     })
 
-    it('serves the OpenAPI document generated from the Zod schemas', async () => {
+    it('serves one OpenAPI document for the web, generated from the Zod schemas', async () => {
         const res = await t.http().get('/openapi.json')
         expect(res.status).toBe(200)
-        expect(Object.keys(res.body.paths)).toEqual(
+        expect(res.body.info.title).toBe('tailor-api-gateway')
+        expect(Object.keys(res.body.paths).sort()).toEqual([
+            '/api/v1/me',
+            '/api/v1/profile',
+            '/api/v1/profile/cv.pdf',
+            '/api/v1/profile/schema',
+            '/api/v1/profile/versions',
+            '/api/v1/profile/versions/{version}',
+            '/api/v1/vacancies',
+            '/api/v1/vacancies/facets',
+            '/api/v1/vacancies/intake',
+            '/api/v1/vacancies/intake/import',
+            '/api/v1/vacancies/intake/items/{rawId}',
+            '/api/v1/vacancies/intake/items/{rawId}/retry',
+            '/api/v1/vacancies/intake/items/{rawId}/text',
+            '/api/v1/vacancies/intake/{runId}',
+            '/api/v1/vacancies/{id}',
+            '/api/v1/vacancies/{id}/close',
+            '/api/v1/vacancies/{id}/reopen',
+            '/api/v1/vacancies/{id}/versions/{version}',
+        ])
+        const { schemas } = res.body.components
+        expect(schemas.IntakeProgress.required).toEqual(
             expect.arrayContaining([
-                '/api/v1/notes',
-                '/api/v1/notes/{id}',
+                'run',
+                'items',
+                'unavailable',
             ]),
         )
-        expect(res.body.components.schemas.Note.required).toEqual([
-            'id',
-            'title',
-            'body',
-            'createdAt',
-        ])
-        expect(res.body.paths['/api/v1/notes'].post.requestBody.content['application/json'].schema).toEqual({
-            $ref: '#/components/schemas/CreateNote',
+        expect(schemas.VacancyView.required).toEqual(
+            expect.arrayContaining([
+                'document',
+                'raw',
+                'parseReport',
+            ]),
+        )
+        expect(schemas.Vacancy.required).toContain('requirementItems')
+        // Bodies are described by the services' schemas, though the services validate them.
+        expect(res.body.paths['/api/v1/profile'].put.requestBody.content['application/json'].schema).toEqual({
+            $ref: '#/components/schemas/SaveProfile',
         })
+        expect(res.body.paths['/api/v1/vacancies/intake'].post.requestBody.content['application/json'].schema).toEqual({
+            $ref: '#/components/schemas/Intake',
+        })
+        expect(
+            res.body.paths['/api/v1/vacancies'].get.parameters.map((parameter: { name: string }) => parameter.name),
+        ).toEqual(
+            expect.arrayContaining([
+                'role',
+                'tags',
+                'q',
+                'cursor',
+            ]),
+        )
     })
 
     it('counts requests by route template', async () => {
-        await t.http().get('/api/v1/notes/01a19d24-0000-7000-8000-000000000000')
+        await t.http().get('/api/v1/vacancies/7')
         const scrape = await t.app.get(Metrics).scrape()
         expect(scrape).toMatch(
-            /http_server_requests_total\{method="GET",route="\/api\/v1\/notes\/:id",status_class="4xx"/,
+            /http_server_requests_total\{method="GET",route="\/api\/v1\/vacancies\/:id",status_class="4xx"/,
         )
     })
 

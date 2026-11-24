@@ -62,38 +62,6 @@ describe('renderError', () => {
         })
     })
 
-    it('answers 503 UNAVAILABLE when Postgres is over a budget or gone, without the SQL', () => {
-        const wrapped = (code: string, message: string) =>
-            Object.assign(new Error('Failed query: update notes set title = $1\nparams: secret'), {
-                cause: Object.assign(new Error(message), {
-                    code,
-                }),
-            })
-        expect(renderError(wrapped('55P03', 'canceling statement due to lock timeout'))).toEqual({
-            status: 503,
-            code: 'UNAVAILABLE',
-            message: 'Database lock wait timed out, retry later',
-        })
-        expect(renderError(wrapped('57014', 'canceling statement due to statement timeout'))).toMatchObject({
-            status: 503,
-            message: 'Database query timed out, retry later',
-        })
-        expect(renderError(new Error('timeout exceeded when trying to connect'))).toMatchObject({
-            status: 503,
-            message: 'Database is busy, retry later',
-        })
-        expect(
-            renderError(
-                Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
-                    code: 'ECONNREFUSED',
-                }),
-            ),
-        ).toMatchObject({
-            status: 503,
-            message: 'Database unavailable, retry later',
-        })
-    })
-
     it('keeps 504 TIMEOUT of the request budget', () => {
         expect(renderError(new AppError('TIMEOUT', 'Request timed out'))).toEqual({
             status: 504,
