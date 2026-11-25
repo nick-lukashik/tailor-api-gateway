@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { errorBodySchema } from '../../common/http/app-error.js'
-import { profileDocumentSchema } from './profile.schemas.js'
+import { answersSchema, profileDocumentSchema, slugSchema } from './profile.schemas.js'
 
 /** The API contract around the document; OpenAPI is generated from these schemas. */
 
@@ -85,3 +85,31 @@ export const profileConflictSchema = errorBodySchema
     .meta({
         id: 'ProfileConflict',
     })
+
+/** One answer for the answers bank: saved under `id`, replacing the answer with that id, or a new one. */
+export const saveAnswerSchema = z
+    .strictObject({
+        id: slugSchema.optional(),
+        questionClass: answersSchema.unwrap().element.shape.questionClass,
+        locale: answersSchema.unwrap().element.shape.locale,
+        text: answersSchema.unwrap().element.shape.text,
+        short: answersSchema.unwrap().element.shape.short.optional(),
+        tags: answersSchema.unwrap().element.shape.tags.optional(),
+        /** The profile version the answer is added to; given and not the current one: 409. */
+        baseVersion: z.int().min(1).optional(),
+    })
+    .meta({
+        id: 'SaveAnswer',
+    })
+export type SaveAnswer = z.output<typeof saveAnswerSchema>
+
+export const savedAnswerSchema = z
+    .object({
+        id: z.string(),
+        version: z.int(),
+        updatedAt: z.iso.datetime(),
+    })
+    .meta({
+        id: 'SavedAnswer',
+    })
+export type SavedAnswer = z.output<typeof savedAnswerSchema>

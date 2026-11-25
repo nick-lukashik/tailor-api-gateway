@@ -3,6 +3,8 @@ import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
 import type { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
 import type { matchListSchema, matchSchema } from '../contracts/generator/matches.schemas.js'
+import type { packSchema } from '../contracts/generator/packs.schemas.js'
+import type { savedAnswerSchema } from '../contracts/profile/profile-api.schemas.js'
 import { INTAKE_MAX_ITEMS, intakeItemSchema, type RunWithItems } from '../contracts/sources.schemas.js'
 import type {
     applicationDetailSchema,
@@ -10,13 +12,15 @@ import type {
     queueImportResultSchema,
 } from '../contracts/tracker/pool.schemas.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
-import type { ApplicationView, QueueFile, RunCv, RunMatch } from './pool.schemas.js'
+import type { ApplicationView, KeepAnswer, QueueFile, RunCv, RunMatch } from './pool.schemas.js'
 
 type Detail = z.infer<typeof applicationDetailSchema>
 type Match = z.infer<typeof matchSchema>
 type Matches = z.infer<typeof matchListSchema>
 type Cv = z.infer<typeof cvSchema>
 type Cvs = z.infer<typeof cvListSchema>
+type Pack = z.infer<typeof packSchema>
+type SavedAnswer = z.infer<typeof savedAnswerSchema>
 type Applications = z.infer<typeof applicationListSchema>
 type ImportResult = z.infer<typeof queueImportResultSchema>
 
@@ -116,6 +120,85 @@ export class PoolService {
         })
         if (cv.applicationId !== id) throw new AppError('NOT_FOUND', 'CV not found')
         return cv
+    }
+
+    /** A new version of the application's pack. */
+    async pack(id: string, authorization: string | undefined): Promise<Pack> {
+        const vacancyId = await this.vacancyOf(id, authorization)
+        return this.upstream.json<Pack>('generator', {
+            method: 'POST',
+            path: '/packs',
+            body: {
+                applicationId: id,
+                vacancyId,
+            },
+            authorization,
+        })
+    }
+
+    /** One pack of the application; 404 when it is another application's. */
+    async packOf(id: string, packId: string, authorization: string | undefined): Promise<Pack> {
+        const pack = await this.upstream.json<Pack>('generator', {
+            path: `/packs/${encodeURIComponent(packId)}`,
+            authorization,
+        })
+        if (pack.applicationId !== id) throw new AppError('NOT_FOUND', 'Pack not found')
+        return pack
+    }
+
+    async editPack(id: string, packId: string, body: unknown, authorization: string | undefined): Promise<Pack> {
+        await this.packOf(id, packId, authorization)
+        return this.upstream.json<Pack>('generator', {
+            method: 'PATCH',
+            path: `/packs/${encodeURIComponent(packId)}`,
+            body,
+            authorization,
+        })
+    }
+
+    /**
+     * An answer of the pack (as the person edited it, else as made) into the
+     * profile's answers bank: it replaces the bank answer it came from, else
+     * it is added under its kind of question.
+     */
+    async keepAnswer(
+        id: string,
+        packId: string,
+        key: string,
+        input: KeepAnswer,
+        authorization: string | undefined,
+    ): Promise<SavedAnswer> {
+        const pack = await this.packOf(id, packId, authorization)
+        const answer = pack.content?.answers.find(item => item.key === key)
+        if (!answer) throw new AppError('NOT_FOUND', 'Form field not found')
+        if (!answer.answer.trim()) throw new AppError('CONFLICT', 'The answer is empty: write it first')
+        const questionClass = input.questionClass ?? answer.questionClass
+        if (!questionClass)
+            throw new AppError('VALIDATION_FAILED', 'Name the kind of question', [
+                {
+                    path: 'questionClass',
+                    message: 'required: Tailor did not recognise this question',
+                },
+            ])
+        return this.upstream.json<SavedAnswer>('profile', {
+            method: 'POST',
+            path: '/profile/answers',
+            body: {
+                ...(answer.bankAnswerId
+                    ? {
+                          id: answer.bankAnswerId,
+                      }
+                    : {}),
+                questionClass,
+                locale: pack.content?.language ?? 'en',
+                text: answer.answer.slice(0, 20_000),
+                short: answer.label.slice(0, 1_000),
+                tags: [
+                    'form',
+                ],
+            },
+            authorization,
+        })
     }
 
     private async vacancyOf(id: string, authorization: string | undefined) {

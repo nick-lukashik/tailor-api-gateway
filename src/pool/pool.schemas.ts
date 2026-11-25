@@ -36,6 +36,21 @@ export const runCvSchema = z
     })
 export type RunCv = z.output<typeof runCvSchema>
 
+export const keepAnswerSchema = z
+    .strictObject({
+        /** The kind of question (`motivation.company`); by default the one Tailor recognised. */
+        questionClass: z
+            .string()
+            .regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/, {
+                error: 'dotted lowercase words: motivation.company',
+            })
+            .optional(),
+    })
+    .meta({
+        id: 'KeepAnswer',
+    })
+export type KeepAnswer = z.output<typeof keepAnswerSchema>
+
 export const runMatchSchema = z
     .strictObject({
         /** `true`: a new model call even when a match of the same profile and vacancy versions exists. */

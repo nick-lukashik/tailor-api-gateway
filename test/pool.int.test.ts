@@ -77,6 +77,7 @@ describe('the pool through the gateway', () => {
             t.tracker,
             t.generator,
             t.sources,
+            t.profile,
         ])
             service.reset()
     })
@@ -279,6 +280,132 @@ describe('the pool through the gateway', () => {
         })
         const waiting = await person.post(`/api/v1/pool/${APPLICATION}/match`).send({})
         expect(waiting.status).toBe(409)
+    })
+
+    it('makes a pack, passes edits on, and keeps an answer in the profile’s answers bank', async () => {
+        const PACK = '019a5f00-0000-7000-8000-0000000000a7'
+        const pack = (applicationId = APPLICATION) => ({
+            id: PACK,
+            applicationId,
+            vacancyId: VACANCY,
+            status: 'ready',
+            content: {
+                language: 'en',
+                cvUrl: null,
+                texts: {},
+                warnings: [],
+                answers: [
+                    {
+                        key: 'why',
+                        label: 'Why us?',
+                        answer: 'The product.',
+                        source: 'bank',
+                        bankAnswerId: 'why-company',
+                        questionClass: 'motivation.company',
+                    },
+                    {
+                        key: 'odd',
+                        label: 'Favourite color?',
+                        answer: 'Green.',
+                        source: 'generated',
+                        bankAnswerId: null,
+                        questionClass: null,
+                    },
+                    {
+                        key: 'empty',
+                        label: 'Visa?',
+                        answer: '',
+                        source: 'missing',
+                        bankAnswerId: null,
+                        questionClass: 'work_authorization',
+                    },
+                ],
+            },
+        })
+        t.tracker.on('GET', `/applications/${APPLICATION}`, {
+            body: detail(),
+        })
+        t.generator.on('POST', '/packs', {
+            status: 202,
+            body: pack(),
+        })
+        const person = await t.as()
+        expect((await person.post(`/api/v1/pool/${APPLICATION}/pack`).send({})).status).toBe(202)
+        expect(t.generator.calls.at(-1)?.body).toEqual({
+            applicationId: APPLICATION,
+            vacancyId: VACANCY,
+        })
+        t.generator.on('GET', '/packs/latest', {
+            body: pack(),
+        })
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/pack`)).body.id).toBe(PACK)
+        t.generator.on('GET', `/packs/${PACK}`, {
+            body: pack(),
+        })
+        t.generator.on('PATCH', `/packs/${PACK}`, call => ({
+            body: {
+                ...pack(),
+                edited: call.body,
+            },
+        }))
+        const edited = await person.patch(`/api/v1/pool/${APPLICATION}/packs/${PACK}`).send({
+            kind: 'telegram',
+            text: 'Mine.',
+        })
+        expect(edited.status).toBe(200)
+        expect(t.generator.calls.at(-1)?.body).toEqual({
+            kind: 'telegram',
+            text: 'Mine.',
+        })
+        t.profile.on('POST', '/profile/answers', call => ({
+            body: {
+                id:
+                    (
+                        call.body as {
+                            id?: string
+                        }
+                    ).id ?? 'favourite',
+                version: 8,
+                updatedAt: '2026-11-25T10:00:00.000Z',
+            },
+        }))
+        const kept = await person.post(`/api/v1/pool/${APPLICATION}/packs/${PACK}/answers/why/keep`).send({})
+        expect(kept.status).toBe(200)
+        expect(t.profile.calls.at(-1)?.body).toEqual({
+            id: 'why-company',
+            questionClass: 'motivation.company',
+            locale: 'en',
+            text: 'The product.',
+            short: 'Why us?',
+            tags: [
+                'form',
+            ],
+        })
+        expect((await person.post(`/api/v1/pool/${APPLICATION}/packs/${PACK}/answers/odd/keep`).send({})).status).toBe(
+            400,
+        )
+        expect(
+            (
+                await person.post(`/api/v1/pool/${APPLICATION}/packs/${PACK}/answers/odd/keep`).send({
+                    questionClass: 'personal.color',
+                })
+            ).status,
+        ).toBe(200)
+        expect(
+            (await person.post(`/api/v1/pool/${APPLICATION}/packs/${PACK}/answers/empty/keep`).send({})).status,
+        ).toBe(409)
+        // A pack of another application is not this one's.
+        t.generator.on('GET', `/packs/${PACK}`, {
+            body: pack('019a5f00-0000-7000-8000-0000000000f9'),
+        })
+        expect(
+            (
+                await person.patch(`/api/v1/pool/${APPLICATION}/packs/${PACK}`).send({
+                    kind: 'telegram',
+                    text: 'x',
+                })
+            ).status,
+        ).toBe(404)
     })
 
     it('imports the queue: new links to intake in runs of 200, every row to the tracker with its raw item', async () => {
