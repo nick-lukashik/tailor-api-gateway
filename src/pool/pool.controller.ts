@@ -312,6 +312,46 @@ export class PoolController {
         return this.pool.cvVersion(id, version, authorization)
     }
 
+    @Get(':id/cvs/:cvId/preview.png')
+    @RequestBudget(35_000)
+    @Header('cache-control', 'private, max-age=86400')
+    @ApiOperation({
+        summary: 'Page 1 of a ready CV version as a PNG about 1200 px wide (for phones and lists)',
+    })
+    @ApiOkResponse({
+        description: 'The PNG',
+        content: {
+            'image/png': {
+                schema: {
+                    type: 'string',
+                    format: 'binary',
+                },
+            },
+        },
+    })
+    @ApiErrors(401, 403, 404)
+    async cvPreview(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Param('cvId', cvId()) version: string,
+    ) {
+        const cv = await this.pool.cvVersion(id, version, authorization)
+        const upstream = await this.upstream.raw(
+            'generator',
+            {
+                path: `/cvs/${cv.id}/preview.png`,
+                authorization,
+                timeoutMs: 30_000,
+            },
+            'image/png',
+        )
+        const png = Buffer.from(await upstream.arrayBuffer())
+        return new StreamableFile(png, {
+            type: 'image/png',
+            length: png.length,
+        })
+    }
+
     @Get(':id/cvs/:cvId/text')
     @Header('content-type', 'text/plain; charset=utf-8')
     @Header('cache-control', 'private, no-store')
@@ -484,5 +524,44 @@ export class PoolController {
         body: KeepAnswer,
     ) {
         return this.pool.keepAnswer(id, pack, key, body, authorization)
+    }
+
+    @Get(':id/packs/:packId/cover-letter.pdf')
+    @Header('cache-control', 'private, no-store')
+    @ApiOperation({
+        summary: 'The pack’s cover letter (edited, else as made) as a one-page PDF for an upload field',
+    })
+    @ApiOkResponse({
+        description: 'The PDF, as a download named `<First>-<Last>-Cover-Letter.pdf`',
+        content: {
+            'application/pdf': {
+                schema: {
+                    type: 'string',
+                    format: 'binary',
+                },
+            },
+        },
+    })
+    @ApiErrors(401, 403, 404)
+    async coverLetter(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Param('packId', packId()) pack: string,
+    ) {
+        await this.pool.packOf(id, pack, authorization)
+        const upstream = await this.upstream.raw(
+            'generator',
+            {
+                path: `/packs/${pack}/cover-letter.pdf`,
+                authorization,
+            },
+            'application/pdf',
+        )
+        const pdf = Buffer.from(await upstream.arrayBuffer())
+        return new StreamableFile(pdf, {
+            type: 'application/pdf',
+            disposition: upstream.headers.get('content-disposition') ?? 'attachment',
+            length: pdf.length,
+        })
     }
 }

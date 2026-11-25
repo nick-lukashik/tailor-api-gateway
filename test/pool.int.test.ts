@@ -316,6 +316,16 @@ describe('the pool through the gateway', () => {
         expect(text.status).toBe(200)
         expect(text.text).toBe('Alex Example · Senior Backend Engineer\n')
 
+        t.generator.on('GET', `/cvs/${CV}/preview.png`, {
+            headers: {
+                'content-type': 'image/png',
+            },
+            body: Buffer.from('PNGDATA'),
+        })
+        const preview = await person.get(`/api/v1/pool/${APPLICATION}/cvs/${CV}/preview.png`)
+        expect(preview.status).toBe(200)
+        expect(preview.headers['content-type']).toBe('image/png')
+
         // A version of another application is not this one's.
         const other = '019a5f00-0000-7000-8000-0000000000c9'
         t.generator.on('GET', `/cvs/${other}`, {
@@ -429,6 +439,16 @@ describe('the pool through the gateway', () => {
             kind: 'telegram',
             text: 'Mine.',
         })
+        t.generator.on('GET', `/packs/${PACK}/cover-letter.pdf`, {
+            headers: {
+                'content-type': 'application/pdf',
+                'content-disposition': 'attachment; filename="Alex-Example-Cover-Letter.pdf"',
+            },
+            body: Buffer.from('%PDF-1.7'),
+        })
+        const letter = await person.get(`/api/v1/pool/${APPLICATION}/packs/${PACK}/cover-letter.pdf`).buffer(true)
+        expect(letter.status).toBe(200)
+        expect(letter.headers['content-disposition']).toBe('attachment; filename="Alex-Example-Cover-Letter.pdf"')
         t.profile.on('POST', '/profile/answers', call => ({
             body: {
                 id:
