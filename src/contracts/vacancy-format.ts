@@ -80,7 +80,8 @@ export const requirementImportances = [
  * What a requirement is about: FE frontend, BE backend, AR architecture, RE
  * reliability, PF performance, QA testing and quality, SE security, OW
  * ownership, EE delivery across frontend and backend, CO collaboration, UX
- * user interaction and accessibility, AI building AI product capabilities.
+ * user interaction and accessibility, AI anything about AI, LLMs, agents or
+ * models, a light requirement too, but not the use of AI coding tools (D-143).
  */
 export const requirementCategories = [
     'FE',
