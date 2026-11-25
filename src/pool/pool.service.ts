@@ -75,6 +75,7 @@ export class PoolService {
             [
                 'queued',
                 'composing',
+                'checking',
                 'rendering',
             ].includes(status)
         return {
