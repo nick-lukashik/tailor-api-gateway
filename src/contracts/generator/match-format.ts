@@ -4,7 +4,17 @@ import { z } from 'zod'
  * The match of one profile version and one vacancy version: what the model
  * says (`modelMatchSchema`) and what code makes of it (`matchResultSchema`).
  */
-export const MATCH_FORMAT_VERSION = 1
+export const MATCH_FORMAT_VERSION = 3
+
+/*
+ * Version 2: a must requirement that is only partly shown counts as covered by
+ * the base CV when the base CV names every technology it asks for; technologies
+ * the profile names imply a few others (TypeScript is JavaScript, PostgreSQL is
+ * SQL). Version 1 needed a printed case that closes every must.
+ * Version 3 (D-145, D-146, D-147): alternatives (`oneOf`) are one group, a must
+ * is covered when a printed case closes it or the base CV names every
+ * technology it asks for, and a `check` flag never stops group A.
+ */
 
 export const coverages = [
     /** One or more cases show it done. */
@@ -40,6 +50,8 @@ export const redFlagKinds = [
     'salary',
     /** Another profession, or a level far from the person's. */
     'profession',
+    /** Something to check before applying (work mode not stated, unclear whether they hire from the person's country); never rules a posting out (D-147). */
+    'check',
     /** A language the person does not speak at the level asked. */
     'language',
     'other',
@@ -54,8 +66,8 @@ export const modelMatchSchema = z.strictObject({
             /** The requirement's id in the vacancy (R1, R2, …). */
             id: z.string().max(20),
             coverage: z.enum(coverages),
-            /** Ids of the cases that show it; empty for missing. */
-            caseIds: z.array(z.string().max(80)).max(8),
+            /** Ids of every case that shows it (D-146); empty for missing. */
+            caseIds: z.array(z.string().max(80)).max(16),
             why: reason,
         }),
     ),
@@ -105,9 +117,13 @@ export const matchResultSchema = z
         baseCv: z.object({
             /** The base CV of D-137: its AI-only parts only for a vacancy with AI requirements. */
             withAiOnly: z.boolean(),
-            /** Every must requirement is closed by a case the base CV prints, and it names every required technology. */
+            /**
+             * Every must requirement (but the soft ones: collaboration, ownership) is closed by a case the base CV
+             * prints, or is partly shown and every technology it asks for is named in the base CV; and the base CV
+             * names every required technology.
+             */
             coversMusts: z.boolean(),
-            /** Must requirements no printed case closes. */
+            /** Must requirements the base CV does not cover. */
             uncovered: z.array(z.string()),
             /** Required technologies the base CV does not name. */
             missingSkills: z.array(z.string()),

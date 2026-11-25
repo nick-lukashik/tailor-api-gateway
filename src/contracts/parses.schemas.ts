@@ -152,6 +152,8 @@ export const reparseSchema = z
     .strictObject({
         /** At most this many raw items in one call (1–500, 100). */
         limit: z.int().min(1).max(500).default(100),
+        /** Also raw items whose newest parse failed (they make a model call each). */
+        failed: z.boolean().default(false),
     })
     .meta({
         id: 'Reparse',
