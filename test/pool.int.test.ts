@@ -34,6 +34,26 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
     sameAs: [],
 })
 
+const CV = '019a5f00-0000-7000-8000-0000000000c1'
+
+const cv = (status: string, id = CV, applicationId = APPLICATION) => ({
+    id,
+    applicationId,
+    vacancyId: VACANCY,
+    version: 1,
+    status,
+    failureCode: null,
+    matchId: MATCH,
+    file:
+        status === 'ready'
+            ? {
+                  name: 'Alex-Example-Senior-Backend-Engineer-CV.pdf',
+                  size: 4,
+                  publicUrl: `https://cv.example.com/${applicationId}/Alex-Example-Senior-Backend-Engineer-CV.pdf`,
+              }
+            : null,
+})
+
 const match = (status: string, id = MATCH) => ({
     id,
     vacancyId: VACANCY,
@@ -113,9 +133,17 @@ describe('the pool through the gateway', () => {
         expect((await person.get('/api/v1/pool/applied-before?company=Acme')).body.companyKey).toBe('acme')
     })
 
-    it('shows an application with its latest match and the one under way, and survives the generator down', async () => {
+    it('shows an application with its latest match and CV and the ones under way, and survives the generator down', async () => {
         t.tracker.on('GET', `/applications/${APPLICATION}`, {
             body: detail(),
+        })
+        t.generator.on('GET', '/cvs', {
+            body: {
+                items: [
+                    cv('composing', '019a5f00-0000-7000-8000-0000000000c2'),
+                    cv('ready'),
+                ],
+            },
         })
         t.generator.on('GET', '/matches', {
             body: {
@@ -129,8 +157,13 @@ describe('the pool through the gateway', () => {
         const view = (await person.get(`/api/v1/pool/${APPLICATION}`)).body
         expect(view.match.id).toBe(MATCH)
         expect(view.matchUnderWay.status).toBe('running')
+        expect(view.cv.file.publicUrl).toContain(APPLICATION)
+        expect(view.cvUnderWay.status).toBe('composing')
         expect(view.unavailable).toEqual([])
-        expect(t.generator.calls.at(-1)?.url).toBe(`/api/v1/matches?vacancyId=${VACANCY}&limit=10`)
+        expect(t.generator.calls.map(call => call.url).sort()).toEqual([
+            `/api/v1/cvs?applicationId=${APPLICATION}&limit=10`,
+            `/api/v1/matches?vacancyId=${VACANCY}&limit=10`,
+        ])
 
         t.generator.on('GET', '/matches', {
             status: 500,
@@ -139,10 +172,85 @@ describe('the pool through the gateway', () => {
         const degraded = (await person.get(`/api/v1/pool/${APPLICATION}`)).body
         expect(degraded).toMatchObject({
             match: null,
+            cv: {
+                id: CV,
+            },
             unavailable: [
                 'generator',
             ],
         })
+    })
+
+    it('makes a CV of the application’s vacancy, lists its versions and passes the PDF on', async () => {
+        t.tracker.on('GET', `/applications/${APPLICATION}`, {
+            body: detail(),
+        })
+        t.generator.on('POST', '/cvs', {
+            status: 202,
+            body: cv('queued'),
+        })
+        const person = await t.as()
+        const run = await person.post(`/api/v1/pool/${APPLICATION}/cv`).send({})
+        expect(run.status).toBe(202)
+        expect(t.generator.calls.at(-1)?.body).toEqual({
+            applicationId: APPLICATION,
+            vacancyId: VACANCY,
+            matchId: null,
+        })
+        t.generator.on('POST', '/cvs', {
+            status: 409,
+            body: {
+                code: 'CONFLICT',
+                message: 'The vacancy has no finished match yet: a CV follows its match',
+                reason: 'match_missing',
+                requestId: 'x',
+            },
+        })
+        const noMatch = await person.post(`/api/v1/pool/${APPLICATION}/cv`).send({})
+        expect(noMatch.status).toBe(409)
+        expect(noMatch.body.reason).toBe('match_missing')
+
+        t.generator.on('GET', '/cvs/latest', {
+            body: cv('ready'),
+        })
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/cv`)).body.id).toBe(CV)
+        expect(t.generator.calls.at(-1)?.url).toBe(`/api/v1/cvs/latest?applicationId=${APPLICATION}`)
+        t.generator.on('GET', '/cvs', {
+            body: {
+                items: [
+                    cv('ready'),
+                ],
+            },
+        })
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/cvs`)).body.items).toHaveLength(1)
+        expect(t.generator.calls.at(-1)?.url).toBe(`/api/v1/cvs?applicationId=${APPLICATION}&limit=100`)
+
+        t.generator.on('GET', `/cvs/${CV}`, {
+            body: cv('ready'),
+        })
+        t.generator.on('GET', `/cvs/${CV}/file`, {
+            headers: {
+                'content-type': 'application/pdf',
+                'content-disposition': 'attachment; filename="Alex-Example-Senior-Backend-Engineer-CV.pdf"',
+            },
+            body: Buffer.from('%PDF'),
+        })
+        const file = await person.get(`/api/v1/pool/${APPLICATION}/cvs/${CV}/file`)
+        expect(file.status).toBe(200)
+        expect(file.headers['content-type']).toBe('application/pdf')
+        expect(file.headers['content-disposition']).toBe(
+            'attachment; filename="Alex-Example-Senior-Backend-Engineer-CV.pdf"',
+        )
+        expect(Buffer.from(file.body as Buffer).toString()).toBe('%PDF')
+
+        // A version of another application is not this one's.
+        const other = '019a5f00-0000-7000-8000-0000000000c9'
+        t.generator.on('GET', `/cvs/${other}`, {
+            body: cv('ready', other, '019a5f00-0000-7000-8000-0000000000f9'),
+        })
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/cvs/${other}`)).status).toBe(404)
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/cvs/${other}/file`)).status).toBe(404)
+        expect((await person.get(`/api/v1/pool/${APPLICATION}/cvs/not-an-id`)).status).toBe(404)
     })
 
     it('runs the match of the application’s vacancy, and refuses one without a vacancy', async () => {

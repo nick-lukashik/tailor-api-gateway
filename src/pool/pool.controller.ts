@@ -1,8 +1,24 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common'
+import { Readable } from 'node:stream'
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
+import {
+    Body,
+    Controller,
+    Get,
+    Header,
+    HttpCode,
+    HttpStatus,
+    Param,
+    ParseUUIDPipe,
+    Patch,
+    Post,
+    Query,
+    StreamableFile,
+} from '@nestjs/common'
 import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
+import { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
 import { matchSchema } from '../contracts/generator/matches.schemas.js'
 import {
     applicationListQuerySchema,
@@ -22,7 +38,9 @@ import {
     type QueueFile,
     queueFileSchema,
     queueImportViewSchema,
+    type RunCv,
     type RunMatch,
+    runCvSchema,
     runMatchSchema,
 } from './pool.schemas.js'
 import { PoolService } from './pool.service.js'
@@ -30,6 +48,11 @@ import { PoolService } from './pool.service.js'
 const applicationId = () =>
     new ParseUUIDPipe({
         exceptionFactory: () => notFound('Application'),
+    })
+
+const cvId = () =>
+    new ParseUUIDPipe({
+        exceptionFactory: () => notFound('CV'),
     })
 
 /** The query as it came: the tracker validates it. */
@@ -45,7 +68,7 @@ const queryOf = (query: unknown): Record<string, string> =>
         ),
     )
 
-/** The caller's pool: applications of tailor-api-tracker and their matches of tailor-api-generator. */
+/** The caller's pool: applications of tailor-api-tracker with their matches and CVs of tailor-api-generator. */
 @ApiTags('pool')
 @Controller('pool')
 @TailorAccess()
@@ -205,5 +228,125 @@ export class PoolController {
         body: RunMatch,
     ) {
         return this.pool.match(id, body, authorization)
+    }
+
+    @Post(':id/cv')
+    @HttpCode(HttpStatus.ACCEPTED)
+    @ApiOperation({
+        summary:
+            'Make (or make again) the application’s CV: a new version from its vacancy’s match and the current profile',
+        description:
+            'One model call for the bullets and the summary, the rest by code, fitted to the profile’s pages in the PDF tool. A version under way is returned instead of a second one. 409 while the application has no vacancy, or (`reason: match_missing`) its vacancy has no finished match. Follow it at `GET /pool/{id}` (`cvUnderWay`, then `cv`).',
+    })
+    @ApiAcceptedResponse({
+        standardSchema: cvSchema,
+    })
+    @ApiErrors(400, 401, 403, 404, 409)
+    cv(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Body({
+            schema: runCvSchema,
+        })
+        body: RunCv,
+    ) {
+        return this.pool.cv(id, body, authorization)
+    }
+
+    @Get(':id/cv')
+    @ApiOperation({
+        summary: 'The newest ready CV of the application; 404 when there is none',
+        description: '`file.publicUrl` is the link for an employer: it always serves the newest ready version.',
+    })
+    @ApiOkResponse({
+        standardSchema: cvSchema,
+    })
+    @ApiErrors(401, 403, 404)
+    latestCv(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
+        return this.upstream.json('generator', {
+            path: '/cvs/latest',
+            query: {
+                applicationId: id,
+            },
+            authorization,
+        })
+    }
+
+    @Get(':id/cvs')
+    @ApiOperation({
+        summary: 'Every CV version of the application, newest first, with what each was made from',
+    })
+    @ApiOkResponse({
+        standardSchema: cvListSchema,
+    })
+    @ApiErrors(401, 403)
+    cvs(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
+        return this.upstream.json('generator', {
+            path: '/cvs',
+            query: {
+                applicationId: id,
+                limit: '100',
+            },
+            authorization,
+        })
+    }
+
+    @Get(':id/cvs/:cvId')
+    @ApiOperation({
+        summary: 'One CV version of the application',
+    })
+    @ApiOkResponse({
+        standardSchema: cvSchema,
+    })
+    @ApiErrors(401, 403, 404)
+    cvVersion(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Param('cvId', cvId()) version: string,
+    ) {
+        return this.pool.cvVersion(id, version, authorization)
+    }
+
+    @Get(':id/cvs/:cvId/file')
+    @Header('cache-control', 'private, no-store')
+    @ApiOperation({
+        summary: 'The PDF of a ready CV version, as a download named `<First>-<Last>-<Role>-CV.pdf`',
+    })
+    @ApiOkResponse({
+        description: 'The PDF',
+        content: {
+            'application/pdf': {
+                schema: {
+                    type: 'string',
+                    format: 'binary',
+                },
+            },
+        },
+    })
+    @ApiErrors(401, 403, 404)
+    async cvFile(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Param('cvId', cvId()) version: string,
+    ) {
+        const cv = await this.pool.cvVersion(id, version, authorization)
+        const upstream = await this.upstream.raw(
+            'generator',
+            {
+                path: `/cvs/${cv.id}/file`,
+                authorization,
+            },
+            'application/pdf',
+        )
+        const length = Number(upstream.headers.get('content-length'))
+        return new StreamableFile(Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>), {
+            type: 'application/pdf',
+            disposition: upstream.headers.get('content-disposition') ?? 'attachment',
+            ...(Number.isInteger(length) && length > 0
+                ? {
+                      length,
+                  }
+                : {}),
+        })
     }
 }

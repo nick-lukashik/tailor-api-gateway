@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cvSchema } from '../contracts/generator/cvs.schemas.js'
 import { matchSchema } from '../contracts/generator/matches.schemas.js'
 import { applicationDetailSchema, queueImportResultSchema } from '../contracts/tracker/pool.schemas.js'
 
@@ -9,6 +10,10 @@ export const applicationViewSchema = applicationDetailSchema
         match: matchSchema.nullable(),
         /** A match of the vacancy that is queued or running, if any. */
         matchUnderWay: matchSchema.nullable(),
+        /** The newest ready CV of the application (its public link in `file.publicUrl`); null when none. */
+        cv: cvSchema.nullable(),
+        /** A CV version that is queued or being made, if any. */
+        cvUnderWay: cvSchema.nullable(),
         /** Services that could not be asked just now. */
         unavailable: z.array(
             z.enum([
@@ -20,6 +25,16 @@ export const applicationViewSchema = applicationDetailSchema
         id: 'ApplicationView',
     })
 export type ApplicationView = z.infer<typeof applicationViewSchema>
+
+export const runCvSchema = z
+    .strictObject({
+        /** The match to follow; by default the newest finished match of the application's vacancy. */
+        matchId: z.uuid().nullable().default(null),
+    })
+    .meta({
+        id: 'RunCv',
+    })
+export type RunCv = z.output<typeof runCvSchema>
 
 export const runMatchSchema = z
     .strictObject({

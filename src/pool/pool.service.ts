@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
+import type { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
 import type { matchListSchema, matchSchema } from '../contracts/generator/matches.schemas.js'
 import { INTAKE_MAX_ITEMS, intakeItemSchema, type RunWithItems } from '../contracts/sources.schemas.js'
 import type {
@@ -9,11 +10,13 @@ import type {
     queueImportResultSchema,
 } from '../contracts/tracker/pool.schemas.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
-import type { ApplicationView, QueueFile, RunMatch } from './pool.schemas.js'
+import type { ApplicationView, QueueFile, RunCv, RunMatch } from './pool.schemas.js'
 
 type Detail = z.infer<typeof applicationDetailSchema>
 type Match = z.infer<typeof matchSchema>
 type Matches = z.infer<typeof matchListSchema>
+type Cv = z.infer<typeof cvSchema>
+type Cvs = z.infer<typeof cvListSchema>
 type Applications = z.infer<typeof applicationListSchema>
 type ImportResult = z.infer<typeof queueImportResultSchema>
 
@@ -33,42 +36,88 @@ export class PoolService {
             authorization,
         })
         const vacancyId = detail.application.vacancyId
+        const none = {
+            match: null,
+            matchUnderWay: null,
+            cv: null,
+            cvUnderWay: null,
+        }
         if (!vacancyId)
             return {
                 ...detail,
-                match: null,
-                matchUnderWay: null,
+                ...none,
                 unavailable: [],
             }
-        try {
-            const { items } = await this.upstream.json<Matches>('generator', {
-                path: '/matches',
-                query: {
-                    vacancyId,
-                    limit: '10',
-                },
-                authorization,
-            })
-            return {
-                ...detail,
-                match: items.find(item => item.status === 'succeeded') ?? null,
-                matchUnderWay: items.find(item => item.status === 'queued' || item.status === 'running') ?? null,
-                unavailable: [],
-            }
-        } catch {
-            return {
-                ...detail,
-                match: null,
-                matchUnderWay: null,
-                unavailable: [
-                    'generator',
-                ],
-            }
+        // Each read on its own: a failed one leaves its fields null and names the generator in `unavailable`.
+        const [matches, cvs] = await Promise.all([
+            this.upstream
+                .json<Matches>('generator', {
+                    path: '/matches',
+                    query: {
+                        vacancyId,
+                        limit: '10',
+                    },
+                    authorization,
+                })
+                .catch(() => undefined),
+            this.upstream
+                .json<Cvs>('generator', {
+                    path: '/cvs',
+                    query: {
+                        applicationId: id,
+                        limit: '10',
+                    },
+                    authorization,
+                })
+                .catch(() => undefined),
+        ])
+        const live = (status: string) =>
+            [
+                'queued',
+                'composing',
+                'rendering',
+            ].includes(status)
+        return {
+            ...detail,
+            match: matches?.items.find(item => item.status === 'succeeded') ?? null,
+            matchUnderWay: matches?.items.find(item => item.status === 'queued' || item.status === 'running') ?? null,
+            cv: cvs?.items.find(item => item.status === 'ready') ?? null,
+            cvUnderWay: cvs?.items.find(item => live(item.status)) ?? null,
+            unavailable:
+                matches && cvs
+                    ? []
+                    : [
+                          'generator',
+                      ],
         }
     }
 
-    /** A match of the application's vacancy with the person's current profile. */
-    async match(id: string, input: RunMatch, authorization: string | undefined): Promise<Match> {
+    /** A new version of the application's CV, from the match of its vacancy and the person's current profile. */
+    async cv(id: string, input: RunCv, authorization: string | undefined): Promise<Cv> {
+        const vacancyId = await this.vacancyOf(id, authorization)
+        return this.upstream.json<Cv>('generator', {
+            method: 'POST',
+            path: '/cvs',
+            body: {
+                applicationId: id,
+                vacancyId,
+                matchId: input.matchId,
+            },
+            authorization,
+        })
+    }
+
+    /** One CV version of the application; 404 when it is not this application's. */
+    async cvVersion(id: string, cvId: string, authorization: string | undefined): Promise<Cv> {
+        const cv = await this.upstream.json<Cv>('generator', {
+            path: `/cvs/${encodeURIComponent(cvId)}`,
+            authorization,
+        })
+        if (cv.applicationId !== id) throw new AppError('NOT_FOUND', 'CV not found')
+        return cv
+    }
+
+    private async vacancyOf(id: string, authorization: string | undefined) {
         const detail = await this.upstream.json<Detail>('tracker', {
             path: `/applications/${id}`,
             authorization,
@@ -76,6 +125,12 @@ export class PoolService {
         const { vacancyId } = detail.application
         if (!vacancyId)
             throw new AppError('CONFLICT', 'The application has no vacancy yet: its link is still being read or parsed')
+        return vacancyId
+    }
+
+    /** A match of the application's vacancy with the person's current profile. */
+    async match(id: string, input: RunMatch, authorization: string | undefined): Promise<Match> {
+        const vacancyId = await this.vacancyOf(id, authorization)
         return this.upstream.json<Match>('generator', {
             method: 'POST',
             path: '/matches',
