@@ -67,11 +67,27 @@ export function upstreamError(service: Upstream, status: number, body: unknown, 
                 retryAfterSec,
             },
         )
+    // Path, message and the machine-readable code of each issue; nothing else a service might add.
     const details = Array.isArray(body.details)
-        ? body.details.filter(
-              (detail): detail is ErrorDetail =>
-                  isRecord(detail) && typeof detail.path === 'string' && typeof detail.message === 'string',
-          )
+        ? body.details
+              .filter(
+                  (
+                      detail,
+                  ): detail is ErrorDetail & {
+                      code?: unknown
+                  } => isRecord(detail) && typeof detail.path === 'string' && typeof detail.message === 'string',
+              )
+              .map(
+                  (detail): ErrorDetail => ({
+                      path: detail.path,
+                      message: detail.message,
+                      ...(typeof detail.code === 'string'
+                          ? {
+                                code: detail.code,
+                            }
+                          : {}),
+                  }),
+              )
         : undefined
     const extra: Record<string, string | number | boolean | null> = {}
     for (const [key, value] of Object.entries(body)) {

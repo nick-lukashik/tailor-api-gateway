@@ -591,6 +591,8 @@ export type ProfileSection = (typeof profileSections)[number]
 type Issue = {
     path: (string | number)[]
     message: string
+    /** Machine-readable, in `details[].code`. */
+    code: 'duplicate_id' | 'unknown_employment' | 'unknown_project'
 }
 
 /** Every repeated `id` of `items`, as an issue at `<path>.<index>.id`. */
@@ -611,6 +613,7 @@ function duplicateIds(
                     'id',
                 ],
                 message: `duplicate id "${item.id}"`,
+                code: 'duplicate_id',
             })
         seen.add(item.id)
     })
@@ -664,6 +667,7 @@ function crossChecks(document: ProfileDocument): Issue[] {
                     'employmentId',
                 ],
                 message: `no employment "${profileCase.employmentId}"`,
+                code: 'unknown_employment',
             })
             return
         }
@@ -675,6 +679,7 @@ function crossChecks(document: ProfileDocument): Issue[] {
                     'projectId',
                 ],
                 message: `no project "${profileCase.projectId}" in employment "${employment.id}"`,
+                code: 'unknown_project',
             })
     })
     return issues
@@ -703,6 +708,9 @@ export const profileDocumentSchema = documentShape
                 code: 'custom',
                 path: issue.path,
                 message: issue.message,
+                params: {
+                    code: issue.code,
+                },
             })
     })
     .meta({

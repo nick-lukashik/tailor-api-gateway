@@ -54,6 +54,8 @@ describe('the profile, passed through to tailor-api-profile', () => {
                             {
                                 path: 'document.oops',
                                 message: 'Unrecognized key',
+                                code: 'unrecognized_keys',
+                                stack: 'not for the caller',
                             },
                         ],
                         requestId: 'theirs',
@@ -107,10 +109,12 @@ describe('the profile, passed through to tailor-api-profile', () => {
         expect(invalid.body).toEqual({
             code: 'VALIDATION_FAILED',
             message: 'Request validation failed',
+            // The issue's code passes through; nothing else a service adds to an issue does.
             details: [
                 {
                     path: 'document.oops',
                     message: 'Unrecognized key',
+                    code: 'unrecognized_keys',
                 },
             ],
             requestId: invalid.headers['x-request-id'],

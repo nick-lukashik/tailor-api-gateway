@@ -147,3 +147,22 @@ export const putSkillTermSchema = z
         id: 'PutSkillTerm',
     })
 export type PutSkillTerm = z.output<typeof putSkillTermSchema>
+
+export const reparseSchema = z
+    .strictObject({
+        /** At most this many raw items in one call (1–500, 100). */
+        limit: z.int().min(1).max(500).default(100),
+    })
+    .meta({
+        id: 'Reparse',
+    })
+export type Reparse = z.output<typeof reparseSchema>
+
+export const reparseResultSchema = z
+    .object({
+        queued: z.number().int(),
+        items: z.array(parseSchema),
+    })
+    .meta({
+        id: 'ReparseResult',
+    })

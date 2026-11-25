@@ -25,6 +25,8 @@ export type ErrorCode = keyof typeof errorStatus
 export type ErrorDetail = {
     path: string
     message: string
+    /** Machine-readable: what is wrong (`invalid_type`, `too_big`, `duplicate_id`, …). */
+    code?: string
 }
 
 /** The body of every error response. */
@@ -42,6 +44,8 @@ export const errorBodySchema = z
                 z.object({
                     path: z.string(),
                     message: z.string(),
+                    /** Machine-readable: what is wrong (`invalid_type`, `too_big`, `unrecognized_keys`, `duplicate_id`, `unknown_employment`, …). */
+                    code: z.string().optional(),
                 }),
             )
             .optional(),
