@@ -2,7 +2,8 @@
 #   docker build --build-arg APP_VERSION=$(git rev-parse HEAD) -t tailor-api-gateway .
 #   docker run --rm -p 4000:3000 -p 9464:9464 --env-file .env -e PORT=3000 tailor-api-gateway
 # APP_VERSION is the only build arg: one image runs on stage and prod, the rest
-# is runtime env. There is no database and no migration Job.
+# is runtime env. No database: the migrate Job of components/api runs
+# dist/db/migrate.js, which only says so.
 
 # base: the Node image every stage starts from. Renovate updates the tag.
 FROM node:26.13.1-trixie-slim AS base
@@ -44,7 +45,6 @@ ENV NODE_ENV=production \
     PORT=3000 \
     METRICS_PORT=9464
 COPY package.json ./
-COPY drizzle ./drizzle
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 USER 10001:10001
