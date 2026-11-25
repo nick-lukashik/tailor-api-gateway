@@ -189,13 +189,20 @@ export const runListSchema = z
         id: 'RunList',
     })
 
-export const rawListQuerySchema = z.object({
-    /** Up to 200 ids, comma-separated. */
-    ids: z
-        .string()
-        .transform(value => value.split(',').filter(Boolean))
-        .pipe(z.array(z.uuid()).min(1).max(INTAKE_MAX_ITEMS)),
-})
+export const rawListQuerySchema = z
+    .object({
+        /** Up to 200 ids, comma-separated. */
+        ids: z
+            .string()
+            .transform(value => value.split(',').filter(Boolean))
+            .pipe(z.array(z.uuid()).min(1).max(INTAKE_MAX_ITEMS))
+            .optional(),
+        /** Or the caller's items in one state (`needs_text`: links waiting for the person's text), the newest 200. */
+        state: z.enum(rawStates).optional(),
+    })
+    .refine(value => Boolean(value.ids) !== Boolean(value.state), {
+        error: 'Give either ids or state',
+    })
 export type RawListQuery = z.output<typeof rawListQuerySchema>
 
 export const rawListSchema = z

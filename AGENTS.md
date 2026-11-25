@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tailor-api-gateway`: the single entry of the web into Tailor. It checks the person, passes requests to tailor-api-profile, -sources, -parser and -catalog and joins their answers for a screen; it owns nothing, has no database and no business rule. The human-facing description is `README.md`.
+`tailor-api-gateway`: the single entry of the web into Tailor. It checks the person, passes requests to tailor-api-profile, -sources, -parser, -catalog, -tracker and -generator and joins their answers for a screen; it owns nothing, has no database and no business rule. The human-facing description is `README.md`.
 
 ## Commands
 
@@ -15,7 +15,7 @@
 - `src/main.ts`, `src/app.module.ts`, `src/app.setup.ts`, `src/config/`, `src/common/` (http, health, metrics, logging, openapi, context; no database), `src/request-budget.ts`, `src/access/`: as in tailor-api-profile.
 - `src/upstream/`: `upstream.client.ts` (calls of the services: token and request id passed on, their errors passed back, readiness and the metric), `bearer.ts` (the caller's header), `documented.ts` (a schema that documents a body without validating it).
 - `src/contracts/`: copies of the services' Zod schemas, for OpenAPI and types only (`profile/`, `sources.schemas.ts`, `parses.schemas.ts`, `catalog.schemas.ts`, `vacancy-format.ts`, `apply-form.ts`, `tracker/`, `generator/`: matches and CVs). Refresh a copy when its service changes.
-- `src/profile/`: the profile routes, passed through. `src/intake/`: `stage.ts` (an item's stage from the three services, pure), `intake.service.ts`, `intake.controller.ts`. `src/vacancies/`: the list, facets, the card and the re-parse. `src/pool/`: the pool of tailor-api-tracker with the matches of tailor-api-generator, and the queue import (`pool.service.ts`: only the order of calls and joins).
+- `src/profile/`: the profile routes, passed through. `src/intake/`: `stage.ts` (an item's stage from the three services, pure), `intake.service.ts`, `intake.controller.ts`. `src/vacancies/`: the list, facets, the card and the re-parse. `src/pool/`: the pool of tailor-api-tracker with the matches of tailor-api-generator, and the queue import (`pool.service.ts`: only the order of calls and joins); `agenda.controller.ts` and `agenda.service.ts`: the day, the funnel, interviews, tasks, follow-ups, settings, the sheets' import and the links waiting for a text (registered before the pool's `:id` routes).
 - `test/`: `services.ts` (a stand-in for a service behind), `harness.ts`, `identity.ts`, integration tests per area.
 
 ## Conventions

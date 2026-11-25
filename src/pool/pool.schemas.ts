@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { cvSchema, cvSummarySchema } from '../contracts/generator/cvs.schemas.js'
 import { matchSchema } from '../contracts/generator/matches.schemas.js'
+import { rawItemSchema } from '../contracts/sources.schemas.js'
+import { todaySchema } from '../contracts/tracker/agenda.schemas.js'
 import {
     applicationDetailSchema,
     applicationListSchema,
@@ -159,3 +161,45 @@ export const poolListSchema = applicationListSchema
         id: 'PoolList',
     })
 export type PoolList = z.infer<typeof poolListSchema>
+
+/** The day as its screen shows it: the tracker's day, each application to apply to with its newest CV, and the links waiting for a text. */
+export const todayViewSchema = todaySchema
+    .extend({
+        apply: todaySchema.shape.apply.extend({
+            items: z.array(
+                applicationSchema.extend({
+                    /** The newest CV version of the application (any status); null when it has none. */
+                    cv: cvSummarySchema.nullable(),
+                }),
+            ),
+        }),
+        /** How many of the caller's links wait for a text (`GET /pool/needs-text`); null when sources cannot be asked. */
+        needsText: z.int().nullable(),
+        /** Services that could not be asked just now. */
+        unavailable: z.array(
+            z.enum([
+                'generator',
+                'sources',
+            ]),
+        ),
+    })
+    .meta({
+        id: 'TodayView',
+    })
+export type TodayView = z.infer<typeof todayViewSchema>
+
+/** The links that could not be read (sources' `needs_text`): the old sheet «Скинуть описание». */
+export const needsTextSchema = z
+    .object({
+        items: z.array(
+            z.object({
+                raw: rawItemSchema,
+                /** The application of the pool waiting for this link, if any (an imported row). */
+                application: applicationSchema.nullable(),
+            }),
+        ),
+    })
+    .meta({
+        id: 'NeedsText',
+    })
+export type NeedsText = z.infer<typeof needsTextSchema>
