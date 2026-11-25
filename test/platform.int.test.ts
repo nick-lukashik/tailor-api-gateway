@@ -19,15 +19,17 @@ describe('health, OpenAPI, metrics', () => {
         expect(res.headers['x-app-version']).toBe('test')
     })
 
-    it('ready reports the four services behind, none of them required', async () => {
+    it('ready reports the six services behind, none of them required', async () => {
         const res = await t.http().get('/health/ready')
         expect(res.status).toBe(200)
         expect(res.body.status).toBe('ok')
         expect(Object.keys(res.body.info).sort()).toEqual([
             'catalog',
+            'generator',
             'parser',
             'profile',
             'sources',
+            'tracker',
         ])
     })
 
@@ -49,6 +51,11 @@ describe('health, OpenAPI, metrics', () => {
         expect(res.body.info.title).toBe('tailor-api-gateway')
         expect(Object.keys(res.body.paths).sort()).toEqual([
             '/api/v1/me',
+            '/api/v1/pool',
+            '/api/v1/pool/applied-before',
+            '/api/v1/pool/import',
+            '/api/v1/pool/{id}',
+            '/api/v1/pool/{id}/match',
             '/api/v1/profile',
             '/api/v1/profile/cv.pdf',
             '/api/v1/profile/schema',

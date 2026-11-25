@@ -13,6 +13,8 @@ export const upstreams = [
     'sources',
     'parser',
     'catalog',
+    'tracker',
+    'generator',
 ] as const
 export type Upstream = (typeof upstreams)[number]
 
@@ -20,7 +22,7 @@ export type Upstream = (typeof upstreams)[number]
 export const UPSTREAM_TIMEOUT_MS = 8_000
 
 export type UpstreamRequest = {
-    method?: 'GET' | 'POST' | 'PUT'
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH'
     /** Under the service's `/api/v1`. */
     path: string
     query?: Record<string, string | undefined>

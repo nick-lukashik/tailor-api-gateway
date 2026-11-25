@@ -18,14 +18,16 @@ export const SOURCES_TOKEN = 'test-sources-token-0123456789abcdef'
 export type TestApp = Awaited<ReturnType<typeof startApp>>
 
 /**
- * The real AppModule against stand-ins for id-api and the four services
+ * The real AppModule against stand-ins for id-api and the six services
  * behind the gateway, listening on a random port, in the `token` access mode.
  * An override that is undefined unsets the variable. `http()` calls as
  * nobody; `as(userId)` with that person's token.
  */
 export async function startApp(overrides: Record<string, string | undefined> = {}) {
     const identity = await startIdentity()
-    const [profile, sources, parser, catalog] = await Promise.all([
+    const [profile, sources, parser, catalog, tracker, generator] = await Promise.all([
+        startService(),
+        startService(),
         startService(),
         startService(),
         startService(),
@@ -44,6 +46,8 @@ export async function startApp(overrides: Record<string, string | undefined> = {
         SOURCES_URL: sources.url,
         PARSER_URL: parser.url,
         CATALOG_URL: catalog.url,
+        TRACKER_URL: tracker.url,
+        GENERATOR_URL: generator.url,
         SOURCES_TOKEN,
     })
     for (const [name, value] of Object.entries(overrides)) {
@@ -87,6 +91,8 @@ export async function startApp(overrides: Record<string, string | undefined> = {
         sources,
         parser,
         catalog,
+        tracker,
+        generator,
         http,
         /** The `authorization` header of `userId` with the `tailor` role. */
         bearer: (userId = OWNER) =>
@@ -105,6 +111,7 @@ export async function startApp(overrides: Record<string, string | undefined> = {
                 get: (path: string) => http().get(path).set('authorization', authorization),
                 post: (path: string) => http().post(path).set('authorization', authorization),
                 put: (path: string) => http().put(path).set('authorization', authorization),
+                patch: (path: string) => http().patch(path).set('authorization', authorization),
             }
         },
         /** Sum of a metric's series that carry `labels` (0 when none). */
@@ -124,6 +131,8 @@ export async function startApp(overrides: Record<string, string | undefined> = {
                 sources.stop(),
                 parser.stop(),
                 catalog.stop(),
+                tracker.stop(),
+                generator.stop(),
             ])
         },
     }

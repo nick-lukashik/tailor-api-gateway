@@ -30,5 +30,7 @@ export const upstreamConfig = registerAs('upstream', () => ({
     sources: base(env().SOURCES_URL),
     parser: base(env().PARSER_URL),
     catalog: base(env().CATALOG_URL),
+    tracker: base(env().TRACKER_URL),
+    generator: base(env().GENERATOR_URL),
     sourcesToken: env().SOURCES_TOKEN,
 }))

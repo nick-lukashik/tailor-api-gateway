@@ -8,6 +8,7 @@ import { appConfig } from './config/config.js'
 import { AppConfigModule } from './config/config.module.js'
 import { IntakeController } from './intake/intake.controller.js'
 import { IntakeService } from './intake/intake.service.js'
+import { PoolModule } from './pool/pool.module.js'
 import { ProfileController } from './profile/profile.controller.js'
 import { UpstreamModule } from './upstream/upstream.module.js'
 import { VacanciesController } from './vacancies/vacancies.controller.js'
@@ -54,6 +55,7 @@ type App = ConfigType<typeof appConfig>
         }),
         UpstreamModule,
         AccessModule,
+        PoolModule,
     ],
     controllers: [
         ProfileController,
