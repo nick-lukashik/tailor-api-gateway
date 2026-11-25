@@ -61,7 +61,7 @@ export const intakeItemSchema = z
         updatedAt: z.iso.datetime(),
     })
     .meta({
-        id: 'IntakeItem',
+        id: 'IntakeProgressItem',
     })
 export type IntakeItem = z.infer<typeof intakeItemSchema>
 

@@ -497,7 +497,9 @@ describe('the base of vacancies', () => {
         const bad = await person.get('/api/v1/vacancies?role=wizard')
         expect(bad.status).toBe(400)
         expect(bad.body.details[0].path).toBe('role.0')
-        expect((await person.get('/api/v1/vacancies/facets')).body.total).toBe(0)
+        expect((await person.get('/api/v1/vacancies/facets?tags=b2b&aiRequirements=true')).body.total).toBe(0)
+        // The facets take the list's filters and pass them on.
+        expect(t.catalog.calls.at(-1)?.url).toBe('/api/v1/vacancies/facets?tags=b2b&aiRequirements=true')
     })
 
     it("builds the card: the catalog's card, the raw text with the service token, the parse report", async () => {
@@ -611,5 +613,41 @@ describe('the base of vacancies', () => {
         expect((await person.get(`/api/v1/vacancies/${VACANCY}/versions/1`)).body.version).toBe(1)
         expect((await person.post(`/api/v1/vacancies/${VACANCY}/close`)).body.state).toBe('closed')
         expect((await person.post(`/api/v1/vacancies/${VACANCY}/reopen`)).body.state).toBe('open')
+    })
+
+    it('parses a vacancy again: the raw item of its current version goes to the parser', async () => {
+        t.catalog.on('GET', `/vacancies/${VACANCY}`, {
+            body: card,
+        })
+        t.parser.on('POST', '/parses/retry', call => ({
+            status: 202,
+            body: {
+                id: PARSE,
+                rawId: (
+                    call.body as {
+                        rawId: string
+                    }
+                ).rawId,
+                status: 'queued',
+            },
+        }))
+        const person = await t.as()
+        const res = await person.post(`/api/v1/vacancies/${VACANCY}/reparse`)
+        expect(res.status).toBe(202)
+        expect(res.body).toMatchObject({
+            rawId: RAW_LINK,
+            status: 'queued',
+        })
+        expect(t.parser.calls.at(-1)?.body).toEqual({
+            rawId: RAW_LINK,
+        })
+        t.parser.on('POST', '/parses/retry', {
+            status: 409,
+            body: {
+                code: 'CONFLICT',
+                message: 'This raw item is being parsed already',
+            },
+        })
+        expect((await person.post(`/api/v1/vacancies/${VACANCY}/reparse`)).status).toBe(409)
     })
 })

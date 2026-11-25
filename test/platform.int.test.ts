@@ -65,9 +65,20 @@ describe('health, OpenAPI, metrics', () => {
             '/api/v1/vacancies/{id}',
             '/api/v1/vacancies/{id}/close',
             '/api/v1/vacancies/{id}/reopen',
+            '/api/v1/vacancies/{id}/reparse',
             '/api/v1/vacancies/{id}/versions/{version}',
         ])
         const { schemas } = res.body.components
+        // The request's item and the progress item are two schemas with two ids.
+        expect(Object.keys(schemas.IntakeItem.properties).sort()).toEqual([
+            'text',
+            'url',
+        ])
+        expect(schemas.IntakeProgressItem.required).toEqual(
+            expect.arrayContaining([
+                'stage',
+            ]),
+        )
         expect(schemas.IntakeProgress.required).toEqual(
             expect.arrayContaining([
                 'run',

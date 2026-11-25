@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common'
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { ApiAcceptedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import type { z } from 'zod'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
@@ -7,12 +7,13 @@ import { ApiErrors } from '../common/openapi/openapi.js'
 import {
     facetsSchema,
     type VacancyCard,
+    vacancyFiltersSchema,
     vacancyListQuerySchema,
     vacancyListSchema,
     vacancySummarySchema,
     vacancyVersionSchema,
 } from '../contracts/catalog.schemas.js'
-import type { parseDetailSchema } from '../contracts/parses.schemas.js'
+import { type parseDetailSchema, parseSchema } from '../contracts/parses.schemas.js'
 import type { rawItemFullSchema } from '../contracts/sources.schemas.js'
 import { Bearer } from '../upstream/bearer.js'
 import { documented } from '../upstream/documented.js'
@@ -70,15 +71,25 @@ export class VacanciesController {
 
     @Get('facets')
     @ApiOperation({
-        summary: 'What the open vacancies have: roles, primary technologies, tags and remote modes with counts',
+        summary:
+            'What the vacancies have: kinds, roles, primary technologies, tags, remote modes, locations and AI requirements with counts',
+        description:
+            'Takes the filters of the list. Each facet counts among what the other filters select (its own filter left out); `total` is what every filter selects.',
     })
     @ApiOkResponse({
         standardSchema: facetsSchema,
     })
-    @ApiErrors(401, 403)
-    facets(@Bearer() authorization: string | undefined) {
+    @ApiErrors(400, 401, 403)
+    facets(
+        @Bearer() authorization: string | undefined,
+        @Query({
+            schema: documented(vacancyFiltersSchema),
+        })
+        query: unknown,
+    ) {
         return this.upstream.json('catalog', {
             path: '/vacancies/facets',
+            query: queryOf(query),
             authorization,
         })
     }
@@ -180,6 +191,32 @@ export class VacanciesController {
         return this.upstream.json('catalog', {
             method: 'POST',
             path: `/vacancies/${id}/reopen`,
+            authorization,
+        })
+    }
+
+    @Post(':id/reparse')
+    @HttpCode(HttpStatus.ACCEPTED)
+    @ApiOperation({
+        summary: 'Parse a vacancy again: its newest text, with today’s prompt and model and a new model call',
+        description:
+            'The new parse becomes a new version of the vacancy when it is done (follow it at `GET /intake/items/{rawId}`). 409 while a parse of it is under way.',
+    })
+    @ApiAcceptedResponse({
+        standardSchema: parseSchema,
+    })
+    @ApiErrors(401, 403, 404, 409)
+    async reparse(@Bearer() authorization: string | undefined, @Param('id', vacancyId()) id: string) {
+        const card = await this.upstream.json<VacancyCard>('catalog', {
+            path: `/vacancies/${id}`,
+            authorization,
+        })
+        return this.upstream.json('parser', {
+            method: 'POST',
+            path: '/parses/retry',
+            body: {
+                rawId: card.source.rawId,
+            },
             authorization,
         })
     }

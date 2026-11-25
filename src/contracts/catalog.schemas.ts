@@ -57,6 +57,13 @@ export const vacancyListQuerySchema = z.object({
 })
 export type VacancyListQuery = z.output<typeof vacancyListQuerySchema>
 
+/** The filters of the list, for the facets: no paging. */
+export const vacancyFiltersSchema = vacancyListQuerySchema.omit({
+    limit: true,
+    cursor: true,
+})
+export type VacancyFilters = z.output<typeof vacancyFiltersSchema>
+
 /** A vacancy in a list: what filters and a row of the table need. */
 export const vacancySummarySchema = z
     .object({
@@ -91,6 +98,8 @@ export type VacancySummary = z.infer<typeof vacancySummarySchema>
 export const vacancyListSchema = z
     .object({
         items: z.array(vacancySummarySchema),
+        /** How many vacancies the filters select, on every page. */
+        total: z.number().int(),
         /** Pass as `cursor` for the next page; null on the last one. */
         nextCursor: z.string().nullable(),
     })
@@ -207,33 +216,29 @@ export const byRawSchema = z
         id: 'VacanciesByRaw',
     })
 
+const counted = z.array(
+    z.object({
+        value: z.string(),
+        count: z.number().int(),
+    }),
+)
+
 export const facetsSchema = z
     .object({
-        /** Values of the open vacancies with how many have each, most frequent first. */
-        roles: z.array(
-            z.object({
-                value: z.string(),
-                count: z.number().int(),
-            }),
-        ),
-        primaryTech: z.array(
-            z.object({
-                value: z.string(),
-                count: z.number().int(),
-            }),
-        ),
-        tags: z.array(
-            z.object({
-                value: z.string(),
-                count: z.number().int(),
-            }),
-        ),
-        remote: z.array(
-            z.object({
-                value: z.string(),
-                count: z.number().int(),
-            }),
-        ),
+        /**
+         * Values with how many vacancies have each, most frequent first (at most 100). Each facet counts among
+         * what the other filters select, leaving its own filter out, so the other values of a chosen one still show.
+         */
+        kind: counted,
+        roles: counted,
+        primaryTech: counted,
+        tags: counted,
+        remote: counted,
+        /** The location as written in the vacancy. */
+        location: counted,
+        /** `true` and `false`. */
+        aiRequirements: counted,
+        /** How many vacancies every filter selects. */
         total: z.number().int(),
     })
     .meta({
