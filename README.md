@@ -15,43 +15,42 @@ pnpm verify          # lint + typecheck + build + test; no Docker: the services 
 
 ## Environment
 
-| Variable | Default | What |
-| --- | --- | --- |
-| `PROFILE_URL`, `SOURCES_URL`, `PARSER_URL`, `CATALOG_URL` | `http://tailor-api-<name>.prod.svc` | the services behind |
-| `SOURCES_TOKEN` | none (secret) | the `INTERNAL_API_TOKEN` of tailor-api-sources: the raw text of a vacancy of the shared base |
-| `ACCESS_MODE`, `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | `token`, the platform's | as in tailor-api-profile; in the open mode every service behind must be open too |
-| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS` | as in nest-starter | `PORT` 4001 locally |
+| Variable                                                                                                | Default                             | What                                                                                         |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| `PROFILE_URL`, `SOURCES_URL`, `PARSER_URL`, `CATALOG_URL`                                               | `http://tailor-api-<name>.prod.svc` | the services behind                                                                          |
+| `SOURCES_TOKEN`                                                                                         | none (secret)                       | the `INTERNAL_API_TOKEN` of tailor-api-sources: the raw text of a vacancy of the shared base |
+| `ACCESS_MODE`, `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE`                                          | `token`, the platform's             | as in tailor-api-profile; in the open mode every service behind must be open too             |
+| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS` | as in nest-starter                  | `PORT` 4001 locally                                                                          |
 
 ## API
 
 Every route but `GET /me` needs the `tailor` role (checked here, 401 / 403, and again by each service). The caller's `Authorization` header and `x-request-id` go to the service as they came; the service's error comes back with its status, code, message, details, extra fields (`currentVersion`) and `retry-after`. A 5xx other than 503/504, or a service that does not answer, is a 503 that names the service.
 
-| Method and path | Goes to | What |
-| --- | --- | --- |
-| `GET /api/v1/me` | here | `{ userId, allowed }` |
-| `GET, PUT /api/v1/profile`, `GET /profile/versions`, `/profile/versions/:version`, `/profile/schema`, `/profile/cv.pdf` | profile | everything tailor-api-profile exposes, under the same paths; bodies are not read here; the PDF is streamed with its file name |
-| `POST /api/v1/vacancies/intake` `{ items: [{ url?, text? }] }` | sources, then parser and catalog | 201 `IntakeProgress`: the run and the stage of each item |
-| `POST /api/v1/vacancies/intake/import` `{ file }` | sources | the same for a JSON file of the old format, with `skipped` |
-| `GET /api/v1/vacancies/intake` | sources | the caller's intakes |
-| `GET /api/v1/vacancies/intake/:runId` | sources + parser + catalog | the stage of each item (poll it) |
-| `GET /api/v1/vacancies/intake/items/:rawId` | the three | one item |
-| `POST /api/v1/vacancies/intake/items/:rawId/text` `{ text }` | sources | attach the text of an item that needs one |
-| `POST /api/v1/vacancies/intake/items/:rawId/retry` | sources or parser | `needs_text`: read the link again; `failed`: parse again; else 409 |
-| `GET /api/v1/vacancies` (filters as the catalog's), `GET /vacancies/facets` | catalog | the list with filters and paging |
-| `GET /api/v1/vacancies/:id` | catalog + sources + parser | `VacancyView`: the catalog's card plus `raw` (the text it was parsed from, `newer` when sources has a later revision) and `parseReport`; a part whose service cannot be asked is null and named in `unavailable` |
-| `GET /api/v1/vacancies/:id/versions/:version`, `POST .../close`, `POST .../reopen` | catalog | |
-| `GET /health/live`, `GET /health/ready` | | ready reports the four services, none required |
+| Method and path                                                                                                         | Goes to                          | What                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/me`                                                                                                        | here                             | `{ userId, allowed }`                                                                                                                                                                                            |
+| `GET, PUT /api/v1/profile`, `GET /profile/versions`, `/profile/versions/:version`, `/profile/schema`, `/profile/cv.pdf` | profile                          | everything tailor-api-profile exposes, under the same paths; bodies are not read here; the PDF is streamed with its file name                                                                                    |
+| `POST /api/v1/vacancies/intake` `{ items: [{ url?, text? }] }`                                                          | sources, then parser and catalog | 201 `IntakeProgress`: the run and the stage of each item                                                                                                                                                         |
+| `POST /api/v1/vacancies/intake/import` `{ file }`                                                                       | sources                          | the same for a JSON file of the old format, with `skipped`                                                                                                                                                       |
+| `GET /api/v1/vacancies/intake`                                                                                          | sources                          | the caller's intakes                                                                                                                                                                                             |
+| `GET /api/v1/vacancies/intake/:runId`                                                                                   | sources + parser + catalog       | the stage of each item (poll it)                                                                                                                                                                                 |
+| `GET /api/v1/vacancies/intake/items/:rawId`                                                                             | the three                        | one item                                                                                                                                                                                                         |
+| `POST /api/v1/vacancies/intake/items/:rawId/text` `{ text }`                                                            | sources                          | attach the text of an item that needs one                                                                                                                                                                        |
+| `POST /api/v1/vacancies/intake/items/:rawId/retry`                                                                      | sources or parser                | `needs_text`: read the link again; `failed`: parse again; else 409                                                                                                                                               |
+| `GET /api/v1/vacancies` (filters as the catalog's), `GET /vacancies/facets`                                             | catalog                          | the list with filters and paging                                                                                                                                                                                 |
+| `GET /api/v1/vacancies/:id`                                                                                             | catalog + sources + parser       | `VacancyView`: the catalog's card plus `raw` (the text it was parsed from, `newer` when sources has a later revision) and `parseReport`; a part whose service cannot be asked is null and named in `unavailable` |
+| `GET /api/v1/vacancies/:id/versions/:version`, `POST .../close`, `POST .../reopen`                                      | catalog                          |                                                                                                                                                                                                                  |
+| `GET /health/live`, `GET /health/ready`                                                                                 |                                  | ready reports the four services, none required                                                                                                                                                                   |
 
 Stages of an intake item: `queued` → `fetched` or `needs_text` → `parsed` or `failed` → `in_catalog` or `duplicate`. A parse of an older revision does not count. `unavailable` in a progress answer names the parser or the catalog when they could not be asked.
 
 ## Time budgets
 
-
-| Budget                               | Value                      | Where                                                                                               | When exceeded                                                                                           |
-| ------------------------------------ | -------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Whole request                        | 10 s; 68 s for `cv.pdf`    | `RequestTimeoutInterceptor` via `RouteBudgetInterceptor` (`src/request-budget.ts`)                  | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                                     |
+| Budget                       | Value                        | Where                                                                                    | When exceeded                                                                         |
+| ---------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Whole request                | 10 s; 68 s for `cv.pdf`      | `RequestTimeoutInterceptor` via `RouteBudgetInterceptor` (`src/request-budget.ts`)       | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                   |
 | One call of a service behind | 8 s (66 s for the master CV) | `UPSTREAM_TIMEOUT_MS`, `MASTER_CV_UPSTREAM_TIMEOUT_MS` (`src/upstream/`, `src/profile/`) | 503 `UNAVAILABLE` naming the service; `gateway_upstream_calls_total{service,outcome}` |
-| Request body                         | 1 MiB                      | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked             | 413 `PAYLOAD_TOO_LARGE`                                                                                 |
+| Request body                 | 1 MiB                        | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked  | 413 `PAYLOAD_TOO_LARGE`                                                               |
 
 
 
