@@ -306,6 +306,16 @@ describe('the pool through the gateway', () => {
         )
         expect(Buffer.from(file.body as Buffer).toString()).toBe('%PDF')
 
+        t.generator.on('GET', `/cvs/${CV}/text`, {
+            headers: {
+                'content-type': 'text/plain; charset=utf-8',
+            },
+            body: Buffer.from('Alex Example · Senior Backend Engineer\n'),
+        })
+        const text = await person.get(`/api/v1/pool/${APPLICATION}/cvs/${CV}/text`)
+        expect(text.status).toBe(200)
+        expect(text.text).toBe('Alex Example · Senior Backend Engineer\n')
+
         // A version of another application is not this one's.
         const other = '019a5f00-0000-7000-8000-0000000000c9'
         t.generator.on('GET', `/cvs/${other}`, {

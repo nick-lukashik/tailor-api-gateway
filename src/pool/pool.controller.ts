@@ -312,6 +312,40 @@ export class PoolController {
         return this.pool.cvVersion(id, version, authorization)
     }
 
+    @Get(':id/cvs/:cvId/text')
+    @Header('content-type', 'text/plain; charset=utf-8')
+    @Header('cache-control', 'private, no-store')
+    @ApiOperation({
+        summary: 'A ready CV version as plain text in print order: to compare versions and read on a phone',
+    })
+    @ApiOkResponse({
+        description: 'The text',
+        content: {
+            'text/plain': {
+                schema: {
+                    type: 'string',
+                },
+            },
+        },
+    })
+    @ApiErrors(401, 403, 404)
+    async cvText(
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Param('cvId', cvId()) version: string,
+    ) {
+        const cv = await this.pool.cvVersion(id, version, authorization)
+        const upstream = await this.upstream.raw(
+            'generator',
+            {
+                path: `/cvs/${cv.id}/text`,
+                authorization,
+            },
+            'text/plain',
+        )
+        return upstream.text()
+    }
+
     @Get(':id/cvs/:cvId/file')
     @Header('cache-control', 'private, no-store')
     @ApiOperation({
