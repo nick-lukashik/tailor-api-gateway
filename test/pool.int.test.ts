@@ -196,6 +196,53 @@ describe('the pool through the gateway', () => {
         expect((await person.get('/api/v1/pool/applied-before?company=Acme')).body.companyKey).toBe('acme')
     })
 
+    it('asks the generator for the newest CVs of a page of 200 in calls of 100 ids', async () => {
+        const ids = Array.from(
+            {
+                length: 200,
+            },
+            (_, index) => `019a5f00-0000-7000-8000-${String(index).padStart(12, '0')}`,
+        )
+        t.tracker.on('GET', '/applications', {
+            body: {
+                items: ids.map(id =>
+                    application({
+                        id,
+                    }),
+                ),
+                total: 200,
+                nextCursor: null,
+            },
+        })
+        t.generator.on('GET', '/cvs/newest', call => {
+            const asked = new URL(call.url, 'http://generator').searchParams.get('applicationIds')?.split(',') ?? []
+            if (asked.length > 100)
+                return {
+                    status: 400,
+                    body: {},
+                }
+            return {
+                body: {
+                    items: asked.map(applicationId => ({
+                        applicationId,
+                        id: CV,
+                        version: 1,
+                        status: 'ready',
+                        pages: 2,
+                        title: 'Senior Backend Engineer',
+                        createdAt: '2026-11-25T10:00:00.000Z',
+                        finishedAt: '2026-11-25T10:01:00.000Z',
+                    })),
+                },
+            }
+        })
+        const page = (await (await t.as()).get('/api/v1/pool?limit=200')).body
+        expect(page.unavailable).toEqual([])
+        expect(page.items).toHaveLength(200)
+        expect(page.items.every((item: { cv: unknown }) => item.cv !== null)).toBe(true)
+        expect(t.generator.calls.filter(call => call.url.startsWith('/api/v1/cvs/newest'))).toHaveLength(2)
+    })
+
     it('shows an application with its latest match and CV and the ones under way, and survives the generator down', async () => {
         t.tracker.on('GET', `/applications/${APPLICATION}`, {
             body: detail(),

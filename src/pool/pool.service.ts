@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
-import type { cvListSchema, cvSchema, cvSummaryListSchema } from '../contracts/generator/cvs.schemas.js'
+import type { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
 import type { matchListSchema, matchSchema } from '../contracts/generator/matches.schemas.js'
 import type { packSchema } from '../contracts/generator/packs.schemas.js'
 import type { savedAnswerSchema } from '../contracts/profile/profile-api.schemas.js'
@@ -12,6 +12,7 @@ import type {
     queueImportResultSchema,
 } from '../contracts/tracker/pool.schemas.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
+import { newestCvs } from './newest-cvs.js'
 import type { ApplicationView, KeepAnswer, PoolList, QueueFile, RunCv, RunMatch } from './pool.schemas.js'
 
 type Detail = z.infer<typeof applicationDetailSchema>
@@ -19,7 +20,6 @@ type Match = z.infer<typeof matchSchema>
 type Matches = z.infer<typeof matchListSchema>
 type Cv = z.infer<typeof cvSchema>
 type Cvs = z.infer<typeof cvListSchema>
-type CvSummaries = z.infer<typeof cvSummaryListSchema>
 type Pack = z.infer<typeof packSchema>
 type SavedAnswer = z.infer<typeof savedAnswerSchema>
 type Applications = z.infer<typeof applicationListSchema>
@@ -42,33 +42,18 @@ export class PoolService {
             query,
             authorization,
         })
-        const ids = list.items.map(item => item.id)
-        const newest = ids.length
-            ? await this.upstream
-                  .json<CvSummaries>('generator', {
-                      path: '/cvs/newest',
-                      query: {
-                          applicationIds: ids.slice(0, 100).join(','),
-                      },
-                      authorization,
-                  })
-                  .catch(() => undefined)
-            : {
-                  items: [],
-              }
-        const byApplication = new Map(
-            (newest?.items ?? []).map(item => [
-                item.applicationId,
-                item,
-            ]),
+        const byApplication = await newestCvs(
+            this.upstream,
+            list.items.map(item => item.id),
+            authorization,
         )
         return {
             ...list,
             items: list.items.map(item => ({
                 ...item,
-                cv: byApplication.get(item.id) ?? null,
+                cv: byApplication?.get(item.id) ?? null,
             })),
-            unavailable: newest
+            unavailable: byApplication
                 ? []
                 : [
                       'generator',

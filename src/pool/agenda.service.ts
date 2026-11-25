@@ -1,16 +1,15 @@
 import { Injectable } from '@nestjs/common'
 import type { z } from 'zod'
-import type { cvSummaryListSchema } from '../contracts/generator/cvs.schemas.js'
 import type { rawListSchema } from '../contracts/sources.schemas.js'
 import type { todaySchema } from '../contracts/tracker/agenda.schemas.js'
 import type { applicationListSchema } from '../contracts/tracker/pool.schemas.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
+import { newestCvs } from './newest-cvs.js'
 import type { NeedsText, TodayView } from './pool.schemas.js'
 
 type Today = z.infer<typeof todaySchema>
 type RawList = z.infer<typeof rawListSchema>
 type Applications = z.infer<typeof applicationListSchema>
-type CvSummaries = z.infer<typeof cvSummaryListSchema>
 type Application = Applications['items'][number]
 
 /**
@@ -28,41 +27,26 @@ export class AgendaService {
             query,
             authorization,
         })
-        const ids = day.apply.items.map(item => item.id)
-        const [newest, waiting] = await Promise.all([
-            ids.length
-                ? this.upstream
-                      .json<CvSummaries>('generator', {
-                          path: '/cvs/newest',
-                          query: {
-                              applicationIds: ids.slice(0, 100).join(','),
-                          },
-                          authorization,
-                      })
-                      .catch(() => undefined)
-                : {
-                      items: [],
-                  },
+        const [byApplication, waiting] = await Promise.all([
+            newestCvs(
+                this.upstream,
+                day.apply.items.map(item => item.id),
+                authorization,
+            ),
             this.waiting(authorization).catch(() => undefined),
         ])
-        const byApplication = new Map(
-            (newest?.items ?? []).map(item => [
-                item.applicationId,
-                item,
-            ]),
-        )
         return {
             ...day,
             apply: {
                 ...day.apply,
                 items: day.apply.items.map(item => ({
                     ...item,
-                    cv: byApplication.get(item.id) ?? null,
+                    cv: byApplication?.get(item.id) ?? null,
                 })),
             },
             needsText: waiting ? waiting.items.length : null,
             unavailable: [
-                ...(newest
+                ...(byApplication
                     ? []
                     : [
                           'generator' as const,
