@@ -88,6 +88,13 @@ As in `nest-starter`, without a database or a migration Job: `docker build --sec
 
 ## Deploy
 
-Kind **api**, `components/internal`: only `tailor-web`'s server calls it (the web's `PROFILE_API_URL` becomes the gateway's address when the web moves to it). Its pods carry `nick-lukashik.com/api-client: "true"`; the six services and id-api list it as a caller. Secret `SOURCES_TOKEN` in `tailor-api-gateway-secrets`.
+As every api of the platform ([service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md), kind **api**): `apps/tailor-api-gateway/prod` in gitops with `components/service`, `components/api` and `components/internal`: no route, only `tailor-web`'s server calls it. Two pods (`maxReplicas: 2`, D-128).
+
+- Image: `build.yml@v1.1.0` with `github-packages: true` (`@nick-lukashik/auth`), `ghcr.io/nick-lukashik/tailor-api-gateway`, deployed by digest; the deploy PR updates the digest.
+- Callers listed in its folder (NetworkPolicy): `tailor-web`. It calls the six `tailor-api-*` services and `id-api` (JWKS): each of those lists it.
+- ConfigMap `tailor-api-gateway-config`: `LOG_LEVEL` and the six service URLs (`PROFILE_URL`, `SOURCES_URL`, `PARSER_URL`, `CATALOG_URL`, `TRACKER_URL`, `GENERATOR_URL`, `http://tailor-api-<name>.prod.svc`). Everything else has its production value as the default; `ACCESS_MODE` stays `token`.
+- SealedSecret `tailor-api-gateway-secrets`: `SOURCES_TOKEN` (the `INTERNAL_API_TOKEN` of tailor-api-sources). Sealed by the owner with `scripts/seal-tailor-v1.sh` of infra.
+- Data: none: no database (the migrate Job runs `dist/db/migrate.js`, which only says so) and no RabbitMQ.
+- The migrate Job of `components/api` runs `node dist/db/migrate.js`: a no-op, there is no database.
 
 Conventions for agents and people: `AGENTS.md`; library rules: `.claude/rules/`.
