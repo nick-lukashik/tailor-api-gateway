@@ -24,7 +24,6 @@ import { editPackSchema, packListSchema, packSchema } from '../contracts/generat
 import { savedAnswerSchema } from '../contracts/profile/profile-api.schemas.js'
 import {
     applicationListQuerySchema,
-    applicationListSchema,
     applicationSchema,
     appliedBeforeQuerySchema,
     appliedBeforeSchema,
@@ -39,6 +38,7 @@ import {
     applicationViewSchema,
     type KeepAnswer,
     keepAnswerSchema,
+    poolListSchema,
     type QueueFile,
     queueFileSchema,
     queueImportViewSchema,
@@ -89,12 +89,12 @@ export class PoolController {
 
     @Get()
     @ApiOperation({
-        summary: 'The pool with filters (status, group, fit, waiting, words) and paging',
+        summary: 'The pool with filters (status, group, fit, waiting, words) and paging, each row with its newest CV',
         description:
             'Several comma-separated values of one filter are OR; filters combine with AND. `sort=queue` (default): group A first, then priority, then the oldest. `total` counts every page.',
     })
     @ApiOkResponse({
-        standardSchema: applicationListSchema,
+        standardSchema: poolListSchema,
     })
     @ApiErrors(400, 401, 403)
     list(
@@ -104,11 +104,7 @@ export class PoolController {
         })
         query: unknown,
     ) {
-        return this.upstream.json('tracker', {
-            path: '/applications',
-            query: queryOf(query),
-            authorization,
-        })
+        return this.pool.list(queryOf(query), authorization)
     }
 
     @Post()

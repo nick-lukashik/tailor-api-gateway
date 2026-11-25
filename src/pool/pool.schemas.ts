@@ -1,7 +1,12 @@
 import { z } from 'zod'
-import { cvSchema } from '../contracts/generator/cvs.schemas.js'
+import { cvSchema, cvSummarySchema } from '../contracts/generator/cvs.schemas.js'
 import { matchSchema } from '../contracts/generator/matches.schemas.js'
-import { applicationDetailSchema, queueImportResultSchema } from '../contracts/tracker/pool.schemas.js'
+import {
+    applicationDetailSchema,
+    applicationListSchema,
+    applicationSchema,
+    queueImportResultSchema,
+} from '../contracts/tracker/pool.schemas.js'
 
 /** One application as its screen needs it: the tracker's application with its history, and the latest match. */
 export const applicationViewSchema = applicationDetailSchema
@@ -133,3 +138,24 @@ export const queueImportViewSchema = z
     .meta({
         id: 'QueueImportView',
     })
+
+/** The pool as a list shows it: the tracker's applications, each with its newest CV version. */
+export const poolListSchema = applicationListSchema
+    .extend({
+        items: z.array(
+            applicationSchema.extend({
+                /** The newest CV version of the application (any status); null when it has none. */
+                cv: cvSummarySchema.nullable(),
+            }),
+        ),
+        /** Services that could not be asked just now (`cv` is null for every row then). */
+        unavailable: z.array(
+            z.enum([
+                'generator',
+            ]),
+        ),
+    })
+    .meta({
+        id: 'PoolList',
+    })
+export type PoolList = z.infer<typeof poolListSchema>

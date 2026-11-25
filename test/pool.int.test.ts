@@ -115,6 +115,68 @@ describe('the pool through the gateway', () => {
         const person = await t.as()
         expect((await person.get('/api/v1/pool?status=new,to_apply&group=A&fit=strong')).body.total).toBe(0)
         expect(t.tracker.calls.at(-1)?.url).toBe('/api/v1/applications?status=new%2Cto_apply&group=A&fit=strong')
+        // A page of rows: the newest CV of each in one call to the generator.
+        t.tracker.on('GET', '/applications', {
+            body: {
+                items: [
+                    application(),
+                    application({
+                        id: '019a5f00-0000-7000-8000-0000000000f2',
+                    }),
+                ],
+                total: 2,
+                nextCursor: null,
+            },
+        })
+        t.generator.on('GET', '/cvs/newest', {
+            body: {
+                items: [
+                    {
+                        applicationId: APPLICATION,
+                        id: CV,
+                        version: 2,
+                        status: 'ready',
+                        pages: 2,
+                        title: 'Senior Backend Engineer',
+                        createdAt: '2026-11-25T10:00:00.000Z',
+                        finishedAt: '2026-11-25T10:01:00.000Z',
+                    },
+                ],
+            },
+        })
+        const page = (await person.get('/api/v1/pool')).body
+        expect(
+            page.items.map(
+                (item: {
+                    cv: {
+                        version: number
+                    } | null
+                }) => item.cv?.version ?? null,
+            ),
+        ).toEqual([
+            2,
+            null,
+        ])
+        expect(page.unavailable).toEqual([])
+        expect(t.generator.calls.at(-1)?.url).toBe(
+            `/api/v1/cvs/newest?applicationIds=${APPLICATION}%2C019a5f00-0000-7000-8000-0000000000f2`,
+        )
+        t.generator.on('GET', '/cvs/newest', {
+            status: 500,
+            body: {},
+        })
+        const degraded = (await person.get('/api/v1/pool')).body
+        expect(degraded.items[0].cv).toBeNull()
+        expect(degraded.unavailable).toEqual([
+            'generator',
+        ])
+        t.tracker.on('GET', '/applications', {
+            body: {
+                items: [],
+                total: 0,
+                nextCursor: null,
+            },
+        })
         const added = await person.post('/api/v1/pool').send({
             vacancyId: VACANCY,
         })
