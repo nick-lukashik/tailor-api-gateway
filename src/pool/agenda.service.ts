@@ -6,6 +6,7 @@ import type { applicationListSchema } from '../contracts/tracker/pool.schemas.js
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import { newestCvs } from './newest-cvs.js'
 import type { NeedsText, TodayView } from './pool.schemas.js'
+import { readinessOf } from './readiness.js'
 
 type Today = z.infer<typeof todaySchema>
 type RawList = z.infer<typeof rawListSchema>
@@ -21,18 +22,16 @@ type Application = Applications['items'][number]
 export class AgendaService {
     constructor(private readonly upstream: UpstreamClient) {}
 
-    async today(query: Record<string, string>, authorization: string | undefined): Promise<TodayView> {
+    async today(query: Record<string, string>, userId: string, authorization: string | undefined): Promise<TodayView> {
         const day = await this.upstream.json<Today>('tracker', {
             path: '/today',
             query,
             authorization,
         })
-        const [byApplication, waiting] = await Promise.all([
-            newestCvs(
-                this.upstream,
-                day.apply.items.map(item => item.id),
-                authorization,
-            ),
+        const ids = day.apply.items.map(item => item.id)
+        const [byApplication, ready, waiting] = await Promise.all([
+            newestCvs(this.upstream, ids, authorization),
+            readinessOf(this.upstream, userId, ids),
             this.waiting(authorization).catch(() => undefined),
         ])
         return {
@@ -42,11 +41,13 @@ export class AgendaService {
                 items: day.apply.items.map(item => ({
                     ...item,
                     cv: byApplication?.get(item.id) ?? null,
+                    readiness: ready?.get(item.id)?.readiness ?? null,
+                    stale: ready?.get(item.id)?.stale ?? null,
                 })),
             },
             needsText: waiting ? waiting.items.length : null,
             unavailable: [
-                ...(byApplication
+                ...(byApplication && ready
                     ? []
                     : [
                           'generator' as const,

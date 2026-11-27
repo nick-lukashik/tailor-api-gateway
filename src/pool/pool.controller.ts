@@ -15,6 +15,8 @@ import {
     StreamableFile,
 } from '@nestjs/common'
 import { ApiAcceptedResponse, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
+import type { AccessClaims } from '@nick-lukashik/auth'
+import { Caller } from '@nick-lukashik/auth/nest'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
@@ -39,12 +41,18 @@ import {
     type KeepAnswer,
     keepAnswerSchema,
     poolListSchema,
+    type Rebuild,
+    type RebuildOne,
     type RunCv,
     type RunMatch,
+    rebuildOneSchema,
+    rebuildResultSchema,
+    rebuildSchema,
     runCvSchema,
     runMatchSchema,
 } from './pool.schemas.js'
 import { PoolService } from './pool.service.js'
+import { RebuildService } from './rebuild.service.js'
 
 const applicationId = () =>
     new ParseUUIDPipe({
@@ -82,6 +90,7 @@ export class PoolController {
     constructor(
         private readonly upstream: UpstreamClient,
         private readonly pool: PoolService,
+        private readonly rebuilds: RebuildService,
     ) {}
 
     @Get()
@@ -95,13 +104,14 @@ export class PoolController {
     })
     @ApiErrors(400, 401, 403)
     list(
+        @Caller() caller: AccessClaims,
         @Bearer() authorization: string | undefined,
         @Query({
             schema: documented(applicationListQuerySchema),
         })
         query: unknown,
     ) {
-        return this.pool.list(queryOf(query), authorization)
+        return this.pool.list(queryOf(query), caller.userId, authorization)
     }
 
     @Post()
@@ -151,6 +161,29 @@ export class PoolController {
         })
     }
 
+    @Post('rebuild')
+    @HttpCode(HttpStatus.OK)
+    @RequestBudget(30_000)
+    @ApiOperation({
+        summary: 'Build applications anew by today’s rules: the vacancy’s parse, the match, the CV, the materials',
+        description:
+            'Up to 100 applications. With `onlyStale` (default) only the parts built by older rules. An application sent or later is always skipped (D-175), one without a vacancy too. A part built from a part started now (a CV of a new match) is in `later`: rebuild it once that is done. 404 when an id is not the caller’s application.',
+    })
+    @ApiOkResponse({
+        standardSchema: rebuildResultSchema,
+    })
+    @ApiErrors(400, 401, 403, 404)
+    rebuild(
+        @Caller() caller: AccessClaims,
+        @Bearer() authorization: string | undefined,
+        @Body({
+            schema: rebuildSchema,
+        })
+        body: Rebuild,
+    ) {
+        return this.rebuilds.rebuild(body, caller.userId, authorization)
+    }
+
     @Get(':id')
     @ApiOperation({
         summary: 'One application: its history, earlier applications to the company, and the latest match',
@@ -160,8 +193,12 @@ export class PoolController {
         standardSchema: applicationViewSchema,
     })
     @ApiErrors(401, 403, 404)
-    application(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
-        return this.pool.application(id, authorization)
+    application(
+        @Caller() caller: AccessClaims,
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+    ) {
+        return this.pool.application(id, caller.userId, authorization)
     }
 
     @Patch(':id')
@@ -187,6 +224,37 @@ export class PoolController {
             body,
             authorization,
         })
+    }
+
+    @Post(':id/rebuild')
+    @HttpCode(HttpStatus.OK)
+    @RequestBudget(15_000)
+    @ApiOperation({
+        summary: 'Build one application anew by today’s rules, as `POST /pool/rebuild` does for many',
+    })
+    @ApiOkResponse({
+        standardSchema: rebuildResultSchema,
+    })
+    @ApiErrors(400, 401, 403, 404)
+    rebuildOne(
+        @Caller() caller: AccessClaims,
+        @Bearer() authorization: string | undefined,
+        @Param('id', applicationId()) id: string,
+        @Body({
+            schema: rebuildOneSchema,
+        })
+        body: RebuildOne,
+    ) {
+        return this.rebuilds.rebuild(
+            {
+                ...body,
+                applicationIds: [
+                    id,
+                ],
+            },
+            caller.userId,
+            authorization,
+        )
     }
 
     @Post(':id/match')

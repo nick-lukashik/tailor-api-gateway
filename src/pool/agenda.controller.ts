@@ -13,6 +13,8 @@ import {
     Query,
 } from '@nestjs/common'
 import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
+import type { AccessClaims } from '@nick-lukashik/auth'
+import { Caller } from '@nick-lukashik/auth/nest'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
@@ -89,13 +91,14 @@ export class AgendaController {
     })
     @ApiErrors(400, 401, 403)
     today(
+        @Caller() caller: AccessClaims,
         @Bearer() authorization: string | undefined,
         @Query({
             schema: documented(todayQuerySchema),
         })
         query: unknown,
     ) {
-        return this.agenda.today(queryOf(query), authorization)
+        return this.agenda.today(queryOf(query), caller.userId, authorization)
     }
 
     @Get('needs-text')

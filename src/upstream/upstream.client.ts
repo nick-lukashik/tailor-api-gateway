@@ -179,6 +179,19 @@ export class UpstreamClient implements OnModuleInit {
         })
     }
 
+    /**
+     * `POST /internal/*` of tailor-api-generator with its service token. The
+     * body names the person: only the verified caller's id may go into it.
+     */
+    generatorInternal<T>(path: string, body: unknown): Promise<T> {
+        return this.json<T>('generator', {
+            method: 'POST',
+            path,
+            body,
+            authorization: `Bearer ${this.config.generatorToken}`,
+        })
+    }
+
     private count(service: Upstream, outcome: string) {
         this.calls.inc({
             service,
