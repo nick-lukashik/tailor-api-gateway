@@ -254,8 +254,8 @@ importers:
         specifier: 7.2.1
         version: 7.2.1
       jose:
-        specifier: 6.2.14
-        version: 6.2.14
+        specifier: 6.2.18
+        version: 6.2.18
       supertest:
         specifier: 7.3.2
         version: 7.3.2
@@ -685,6 +685,15 @@ packages:
       '@nestjs/core': ^12.0.0
       reflect-metadata: ^0.2.0
       rxjs: ^7.8.0
+    peerDependenciesMeta:
+      '@nestjs/common':
+        optional: true
+      '@nestjs/core':
+        optional: true
+      reflect-metadata:
+        optional: true
+      rxjs:
+        optional: true
 
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
@@ -1439,6 +1448,9 @@ packages:
 
   jose@6.2.14:
     resolution: {integrity: sha512-3JasLuki1NRLQvY4wCoC37KZk4qxoBx2k2aFqLxT84IezqW0bkJKnNtxnZj/Fu1xsQivoc/lytxaRHJoGLjJ1A==}
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   js-yaml@5.5.0:
     resolution: {integrity: sha512-paNr4LFIFPjeeSmwNYdrb8FafLLG/Cr2Af3GjbsHJ5CxIjH4r0c2emlmRdAtpPAieP1gRVzk6buBbVP5gBMGAg==}
@@ -2273,9 +2285,10 @@ snapshots:
 
   '@nick-lukashik/auth@0.2.0(@nestjs/common@12.6.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.0)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
+      jose: 6.2.14
+    optionalDependencies:
       '@nestjs/common': 12.6.0(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 12.6.0(@nestjs/common@12.6.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.6.0)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      jose: 6.2.14
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
 
@@ -2924,6 +2937,8 @@ snapshots:
   iterare@1.2.1: {}
 
   jose@6.2.14: {}
+
+  jose@6.2.18: {}
 
   js-yaml@5.5.0:
     dependencies:
