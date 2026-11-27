@@ -76,8 +76,6 @@ Stages of an intake item: `queued` → `fetched` or `needs_text` → `parsed` or
 | One call of a service behind | 8 s (66 s for the master CV) | `UPSTREAM_TIMEOUT_MS`, `MASTER_CV_UPSTREAM_TIMEOUT_MS` (`src/upstream/`, `src/profile/`) | 503 `UNAVAILABLE` naming the service; `gateway_upstream_calls_total{service,outcome}` |
 | Request body                 | 1 MiB                        | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked  | 413 `PAYLOAD_TOO_LARGE`                                                               |
 
-
-
 ## Docker
 
 As in `nest-starter`, without a database or a migration Job: `docker build --secret id=npmrc,src=$HOME/.npmrc --build-arg APP_VERSION=$(git rev-parse HEAD) -t tailor-api-gateway .`; uid `10001`, read-only root filesystem, `PORT` 3000 in the image, metrics on 9464.
