@@ -34,4 +34,5 @@ export const upstreamConfig = registerAs('upstream', () => ({
     generator: base(env().GENERATOR_URL),
     sourcesToken: env().SOURCES_TOKEN,
     generatorToken: env().GENERATOR_TOKEN,
+    parserToken: env().PARSER_TOKEN,
 }))

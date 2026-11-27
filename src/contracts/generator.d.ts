@@ -327,6 +327,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/internal/applications/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The readiness of up to 200 applications of a person: match, CV, answers, letters, and what is stale
+         * @description Stale means built by older rules (D-175): an older prompt or format, or a vacancy whose parse is stale or that has a newer version. Nothing is rebuilt by itself; the create routes build anew.
+         */
+        post: operations["ReadinessController_of_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -374,7 +394,12 @@ export interface components {
                 model: string;
                 profile: number | null;
                 vacancy: number | null;
+                vacancyParse: {
+                    prompt: number;
+                    format: number;
+                } | null;
             };
+            stale: boolean;
             /** @enum {string|null} */
             group: "A" | "B" | "C" | "D" | null;
             /** @enum {string|null} */
@@ -392,7 +417,7 @@ export interface components {
         };
         MatchResult: {
             /** @enum {number} */
-            formatVersion: 4;
+            formatVersion: 5;
             requirements: {
                 id: string;
                 text: string;
@@ -468,7 +493,12 @@ export interface components {
                 model: string;
                 profile: number | null;
                 vacancy: number | null;
+                vacancyParse: {
+                    prompt: number;
+                    format: number;
+                } | null;
             };
+            stale: boolean;
             title: string | null;
             inputs: components["schemas"]["CvInputs"] | null;
             report: components["schemas"]["CvReport"] | null;
@@ -508,6 +538,13 @@ export interface components {
                 /** @enum {string} */
                 kind?: "technology" | "keyword";
             }[];
+            /** @default [] */
+            substitutions: {
+                caseId: string;
+                from: string;
+                to: string;
+                family: string;
+            }[];
         };
         CvReport: {
             check: {
@@ -528,6 +565,15 @@ export interface components {
                 fillDropped: string[];
                 lastPageFill: number;
             } | null;
+            /** @default [] */
+            substitutions: {
+                caseId: string;
+                from: string;
+                to: string;
+                family: string;
+                /** @enum {string} */
+                outcome: "model" | "code" | "absent";
+            }[];
         };
         CvList: {
             items: components["schemas"]["Cv"][];
@@ -576,7 +622,12 @@ export interface components {
                 model: string;
                 profile: number | null;
                 vacancy: number | null;
+                vacancyParse: {
+                    prompt: number;
+                    format: number;
+                } | null;
             };
+            stale: boolean;
             content: {
                 /** @enum {string} */
                 language: "en" | "ru";
@@ -652,6 +703,31 @@ export interface components {
             kind: "answer";
             key: string;
             text: string;
+        };
+        ReadinessQuery: {
+            /** Format: uuid */
+            userId: string;
+            applicationIds: string[];
+        };
+        Readiness: {
+            items: {
+                /** Format: uuid */
+                applicationId: string;
+                /** @enum {string} */
+                match: "ready" | "running" | "none" | "failed";
+                /** @enum {string} */
+                cv: "ready" | "running" | "none" | "failed";
+                /** @enum {string} */
+                answers: "ready" | "running" | "none" | "failed";
+                /** @enum {string} */
+                letters: "ready" | "running" | "none" | "failed";
+                stale: {
+                    vacancy: boolean;
+                    match: boolean;
+                    cv: boolean;
+                    materials: boolean;
+                };
+            }[];
         };
     };
     responses: never;
@@ -2272,6 +2348,74 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    ReadinessController_of_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadinessQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
+            };
+            /** @description Validation failed (VALIDATION_FAILED) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No valid access token, or no service token on an internal route (UNAUTHORIZED) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal error (INTERNAL) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A dependency (Postgres, the identity keys) busy, over its time budget or down, retry later (UNAVAILABLE) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request over its 10 s budget (TIMEOUT) */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

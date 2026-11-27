@@ -21,6 +21,7 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 const PLACEHOLDERS = {
     SOURCES_TOKEN: 'openapi-placeholder-token-0123456789abcdef',
     GENERATOR_TOKEN: 'openapi-placeholder-token-0123456789abcdef',
+    PARSER_TOKEN: 'openapi-placeholder-token-0123456789abcdef',
 }
 
 /** The service's OpenAPI document, as `/openapi.json` serves it but for `info.version`. */

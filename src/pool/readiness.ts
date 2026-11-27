@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { components as Generator } from '../contracts/generator.js'
 import type { UpstreamClient } from '../upstream/upstream.client.js'
 
 /** How far a part of an application is: `ready`, being made (`running`), not made (`none`), or `failed`. */
@@ -16,7 +17,7 @@ export const readinessSchema = z
     .object({
         match: state,
         cv: state,
-        /** The form answers of the materials. */
+        /** The form answers of the materials (made in one pack with the letters: the same state today). */
         answers: state,
         /** The cover letter and the messages of the materials. */
         letters: state,
@@ -91,10 +92,13 @@ export async function readinessOf(
         const pages = await Promise.all(
             batches.map(async batch =>
                 readinessAnswerSchema.parse(
-                    await upstream.generatorInternal('/internal/applications/readiness', {
-                        userId,
-                        applicationIds: batch,
-                    }),
+                    await upstream.generatorInternal<Generator['schemas']['Readiness']>(
+                        '/internal/applications/readiness',
+                        {
+                            userId,
+                            applicationIds: batch,
+                        },
+                    ),
                 ),
             ),
         )
