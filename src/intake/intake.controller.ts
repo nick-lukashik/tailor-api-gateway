@@ -3,13 +3,7 @@ import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestj
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
-import {
-    attachTextSchema,
-    importSchema,
-    intakeSchema,
-    type RunWithItems,
-    runListSchema,
-} from '../contracts/sources.schemas.js'
+import { attachTextSchema, intakeSchema, type RunWithItems, runListSchema } from '../contracts/sources.schemas.js'
 import { Bearer } from '../upstream/bearer.js'
 import { documented } from '../upstream/documented.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
@@ -52,32 +46,6 @@ export class IntakeController {
         const run = await this.upstream.json<RunWithItems>('sources', {
             method: 'POST',
             path: '/intake',
-            body,
-            authorization,
-        })
-        return this.intake.progress(run, authorization)
-    }
-
-    @Post('import')
-    @ApiOperation({
-        summary: 'Add the vacancies of a JSON file of the old format',
-        description:
-            '`file` is the parsed JSON: a list of vacancies, `{ items }`, `{ vacancies }` or one vacancy; each has `url` (or `link`) and `text` (or `rawText`). Other fields are ignored; entries with neither are skipped and counted.',
-    })
-    @ApiCreatedResponse({
-        standardSchema: intakeProgressSchema,
-    })
-    @ApiErrors(400, 401, 403, 413)
-    async import(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: documented(importSchema),
-        })
-        body: unknown,
-    ) {
-        const run = await this.upstream.json<RunWithItems>('sources', {
-            method: 'POST',
-            path: '/intake/import',
             body,
             authorization,
         })
