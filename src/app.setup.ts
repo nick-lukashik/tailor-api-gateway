@@ -11,6 +11,7 @@ import { HttpMetrics } from './common/metrics/http-metrics.js'
 import { Metrics } from './common/metrics/metrics.js'
 import { setupOpenApi } from './common/openapi/openapi.js'
 import { appConfig } from './config/config.js'
+import { withUpstreamSchemas } from './openapi/upstream.js'
 import { RouteBudgetInterceptor } from './request-budget.js'
 
 /** Largest request body (JSON or form) the parsers accept; larger is a 413 (service contract). */
@@ -21,6 +22,7 @@ export const BODY_LIMIT = '1mb'
  * request id, metrics, body limits, Zod validation, contract errors, the
  * request time budgets, `/api/v1` routes, OpenAPI, graceful shutdown. CORS
  * stays off: browsers reach the API only through the web app's server.
+ * Returns the OpenAPI document (`pnpm openapi:write` writes it to a file).
  */
 export function configureApp(app: NestExpressApplication) {
     const config = app.get<ConfigType<typeof appConfig>>(appConfig.KEY)
@@ -68,11 +70,12 @@ export function configureApp(app: NestExpressApplication) {
         defaultVersion: '1',
     })
 
-    setupOpenApi(app, {
+    const document = setupOpenApi(app, {
         title: config.service,
         version: config.version,
         ui: !config.production,
+        transform: withUpstreamSchemas,
     })
     app.enableShutdownHooks()
-    return app
+    return document
 }

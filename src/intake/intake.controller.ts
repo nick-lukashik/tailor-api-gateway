@@ -3,13 +3,15 @@ import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestj
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
-import { attachTextSchema, intakeSchema, type RunWithItems, runListSchema } from '../contracts/sources.schemas.js'
+import type { components } from '../contracts/sources.js'
+import { UpstreamInput, upstreamRef } from '../openapi/upstream.js'
 import { Bearer } from '../upstream/bearer.js'
-import { documented } from '../upstream/documented.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import { intakeProgressSchema } from './intake.schemas.js'
 import { IntakeService } from './intake.service.js'
 import { intakeItemSchema } from './stage.js'
+
+type RunWithItems = components['schemas']['RunWithItems']
 
 const rawId = () =>
     new ParseUUIDPipe({
@@ -32,17 +34,12 @@ export class IntakeController {
         description:
             'Answers at once with the run and one item per entry. An entry with a text is `fetched`; an entry with only a link is `queued` until its reader finishes. Poll `GET /vacancies/intake/{runId}` for the stages after that.',
     })
+    @UpstreamInput('sources', 'post', '/intake')
     @ApiCreatedResponse({
         standardSchema: intakeProgressSchema,
     })
     @ApiErrors(400, 401, 403, 413)
-    async add(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: documented(intakeSchema),
-        })
-        body: unknown,
-    ) {
+    async add(@Bearer() authorization: string | undefined, @Body() body: unknown) {
         const run = await this.upstream.json<RunWithItems>('sources', {
             method: 'POST',
             path: '/intake',
@@ -57,7 +54,7 @@ export class IntakeController {
         summary: "The caller's intakes, newest first (at most 50), without the items",
     })
     @ApiOkResponse({
-        standardSchema: runListSchema,
+        schema: upstreamRef('sources', 'RunList'),
     })
     @ApiErrors(401, 403)
     runs(@Bearer() authorization: string | undefined) {
@@ -85,6 +82,7 @@ export class IntakeController {
         summary: 'Attach the text of the vacancy to an item that needs one (or replace what was read)',
         description: 'The item is parsed again from the new text. 409 while its link is still being read.',
     })
+    @UpstreamInput('sources', 'post', '/raw/{id}/text')
     @ApiOkResponse({
         standardSchema: intakeItemSchema,
     })
@@ -92,10 +90,7 @@ export class IntakeController {
     async attachText(
         @Bearer() authorization: string | undefined,
         @Param('rawId', rawId()) id: string,
-        @Body({
-            schema: documented(attachTextSchema),
-        })
-        body: unknown,
+        @Body() body: unknown,
     ) {
         await this.upstream.json('sources', {
             method: 'POST',

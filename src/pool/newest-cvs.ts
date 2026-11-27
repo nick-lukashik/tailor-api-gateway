@@ -1,8 +1,7 @@
-import type { z } from 'zod'
-import type { cvSummaryListSchema } from '../contracts/generator/cvs.schemas.js'
+import type { components } from '../contracts/generator.js'
 import type { UpstreamClient } from '../upstream/upstream.client.js'
 
-type CvSummaries = z.infer<typeof cvSummaryListSchema>
+type CvSummaries = components['schemas']['CvSummaryList']
 
 /** The generator's `/cvs/newest` takes at most this many application ids. */
 export const NEWEST_CVS_MAX_IDS = 100

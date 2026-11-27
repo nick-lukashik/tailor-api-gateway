@@ -23,6 +23,8 @@
         "test:unit": "vitest run --project unit",
         "test:int": "vitest run --project integration",
         "verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test",
+        "openapi:write": "pnpm build && node dist/openapi/write.js",
+        "contracts:pull": "node scripts/contracts-pull.mjs",
         "env:local": "node -e \"fs.existsSync('.env')?console.log('.env already exists'):(fs.copyFileSync('.env.example','.env'),console.log('created .env from .env.example'))\""
     },
     "dependencies": {

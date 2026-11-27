@@ -1,24 +1,21 @@
 import { Injectable } from '@nestjs/common'
-import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
-import type { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
-import type { matchListSchema, matchSchema } from '../contracts/generator/matches.schemas.js'
-import type { packSchema } from '../contracts/generator/packs.schemas.js'
-import type { savedAnswerSchema } from '../contracts/profile/profile-api.schemas.js'
-import type { applicationDetailSchema, applicationListSchema } from '../contracts/tracker/pool.schemas.js'
+import type { components as Generator } from '../contracts/generator.js'
+import type { components as Profile } from '../contracts/profile.js'
+import type { components as Tracker } from '../contracts/tracker.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import { newestCvs } from './newest-cvs.js'
 import type { ApplicationView, KeepAnswer, PoolList, RunCv, RunMatch } from './pool.schemas.js'
 import { readinessOf } from './readiness.js'
 
-type Detail = z.infer<typeof applicationDetailSchema>
-type Match = z.infer<typeof matchSchema>
-type Matches = z.infer<typeof matchListSchema>
-type Cv = z.infer<typeof cvSchema>
-type Cvs = z.infer<typeof cvListSchema>
-type Pack = z.infer<typeof packSchema>
-type SavedAnswer = z.infer<typeof savedAnswerSchema>
-type Applications = z.infer<typeof applicationListSchema>
+type Detail = Tracker['schemas']['ApplicationDetail']
+type Match = Generator['schemas']['Match']
+type Matches = Generator['schemas']['MatchList']
+type Cv = Generator['schemas']['Cv']
+type Cvs = Generator['schemas']['CvList']
+type Pack = Generator['schemas']['Pack']
+type SavedAnswer = Profile['schemas']['SavedAnswer']
+type Applications = Tracker['schemas']['ApplicationList']
 
 /**
  * The pool as the screens see it: applications of tailor-api-tracker with the

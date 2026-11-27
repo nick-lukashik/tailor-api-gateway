@@ -1,47 +1,70 @@
 import { z } from 'zod'
-import { cvSchema, cvSummarySchema } from '../contracts/generator/cvs.schemas.js'
-import { matchSchema } from '../contracts/generator/matches.schemas.js'
-import { rawItemSchema } from '../contracts/sources.schemas.js'
-import { todaySchema } from '../contracts/tracker/agenda.schemas.js'
-import { applicationDetailSchema, applicationListSchema, applicationSchema } from '../contracts/tracker/pool.schemas.js'
-import { readinessSchema, staleSchema } from './readiness.js'
+import type { components as Generator } from '../contracts/generator.js'
+import type { components as Sources } from '../contracts/sources.js'
+import type { components as Tracker } from '../contracts/tracker.js'
+import { derived, upstream, upstreamSchema } from '../openapi/upstream.js'
+import { type Readiness, readinessSchema, type Stale, staleSchema } from './readiness.js'
+
+type Application = Tracker['schemas']['Application']
+type Today = Tracker['schemas']['Today']
 
 /** What a row of the pool or the day shows besides the application: its newest CV and what is made for it. */
 const rowFields = {
     /** The newest CV version of the application (any status); null when it has none. */
-    cv: cvSummarySchema.nullable(),
+    cv: upstream('generator', 'CvSummary').nullable(),
     /** Match, CV, form answers and letters: ready, being made, not made, failed; null when the generator cannot be asked. */
     readiness: readinessSchema.nullable(),
     /** What was built by older rules than today's; null when the generator cannot be asked. */
     stale: staleSchema.nullable(),
 }
 
+/** An application of the tracker as a row of the pool or the day. */
+export const poolRowSchema = z.intersection(upstream('tracker', 'Application'), z.object(rowFields)).meta({
+    id: 'PoolRow',
+})
+export type PoolRow = Application & {
+    cv: Generator['schemas']['CvSummary'] | null
+    readiness: Readiness | null
+    stale: Stale | null
+}
+
 /** One application as its screen needs it: the tracker's application with its history, and the latest match. */
-export const applicationViewSchema = applicationDetailSchema
-    .extend({
-        /** The newest match of the application's vacancy that succeeded (tailor-api-generator); null when none. */
-        match: matchSchema.nullable(),
-        /** A match of the vacancy that is queued or running, if any. */
-        matchUnderWay: matchSchema.nullable(),
-        /** The newest ready CV of the application (its public link in `file.publicUrl`); null when none. */
-        cv: cvSchema.nullable(),
-        /** A CV version that is queued or being made, if any. */
-        cvUnderWay: cvSchema.nullable(),
-        /** Match, CV, form answers and letters; null without a vacancy or when the generator cannot be asked. */
-        readiness: readinessSchema.nullable(),
-        /** What was built by older rules than today's; null as `readiness`. */
-        stale: staleSchema.nullable(),
-        /** Services that could not be asked just now. */
-        unavailable: z.array(
-            z.enum([
-                'generator',
-            ]),
-        ),
-    })
+export const applicationViewSchema = z
+    .intersection(
+        upstream('tracker', 'ApplicationDetail'),
+        z.object({
+            /** The newest match of the application's vacancy that succeeded (tailor-api-generator); null when none. */
+            match: upstream('generator', 'Match').nullable(),
+            /** A match of the vacancy that is queued or running, if any. */
+            matchUnderWay: upstream('generator', 'Match').nullable(),
+            /** The newest ready CV of the application (its public link in `file.publicUrl`); null when none. */
+            cv: upstream('generator', 'Cv').nullable(),
+            /** A CV version that is queued or being made, if any. */
+            cvUnderWay: upstream('generator', 'Cv').nullable(),
+            /** Match, CV, form answers and letters; null without a vacancy or when the generator cannot be asked. */
+            readiness: readinessSchema.nullable(),
+            /** What was built by older rules than today's; null as `readiness`. */
+            stale: staleSchema.nullable(),
+            /** Services that could not be asked just now. */
+            unavailable: z.array(
+                z.enum([
+                    'generator',
+                ]),
+            ),
+        }),
+    )
     .meta({
         id: 'ApplicationView',
     })
-export type ApplicationView = z.infer<typeof applicationViewSchema>
+export type ApplicationView = Tracker['schemas']['ApplicationDetail'] & {
+    match: Generator['schemas']['Match'] | null
+    matchUnderWay: Generator['schemas']['Match'] | null
+    cv: Generator['schemas']['Cv'] | null
+    cvUnderWay: Generator['schemas']['Cv'] | null
+    readiness: Readiness | null
+    stale: Stale | null
+    unavailable: 'generator'[]
+}
 
 export const runCvSchema = z
     .strictObject({
@@ -78,58 +101,103 @@ export const runMatchSchema = z
     })
 export type RunMatch = z.output<typeof runMatchSchema>
 
-/** The pool as a list shows it: the tracker's applications, each with its newest CV version. */
-export const poolListSchema = applicationListSchema
-    .extend({
-        items: z.array(applicationSchema.extend(rowFields)),
-        /** Services that could not be asked just now (`cv`, `readiness` and `stale` are null for every row then). */
-        unavailable: z.array(
-            z.enum([
-                'generator',
-            ]),
-        ),
-    })
-    .meta({
-        id: 'PoolList',
-    })
-export type PoolList = z.infer<typeof poolListSchema>
+type JsonSchema = Record<string, unknown>
 
-/** The day as its screen shows it: the tracker's day, each application to apply to with its newest CV, and the links waiting for a text. */
-export const todayViewSchema = todaySchema
-    .extend({
-        apply: todaySchema.shape.apply.extend({
-            items: z.array(applicationSchema.extend(rowFields)),
-        }),
-        /** How many of the caller's links wait for a text (`GET /pool/needs-text`); null when sources cannot be asked. */
-        needsText: z.int().nullable(),
-        /** Services that could not be asked just now. */
-        unavailable: z.array(
-            z.enum([
-                'generator',
-                'sources',
-            ]),
-        ),
-    })
-    .meta({
-        id: 'TodayView',
-    })
-export type TodayView = z.infer<typeof todayViewSchema>
+/** The properties of an upstream object schema, to change some of them. */
+const propertiesOf = (schema: JsonSchema, where: string) => {
+    const properties = schema.properties as Record<string, JsonSchema> | undefined
+    if (!properties) throw new Error(`${where} is not an object schema with properties`)
+    return properties
+}
+
+const withRequired = (schema: JsonSchema, ...names: string[]) => ({
+    ...schema,
+    required: [
+        ...new Set([
+            ...((schema.required as string[] | undefined) ?? []),
+            ...names,
+        ]),
+    ],
+})
+
+/** The pool as a list shows it: the tracker's list of applications, each a row with its newest CV and readiness. */
+export const poolListSchema = derived('PoolList', fromZod => {
+    const list = upstreamSchema('tracker', 'ApplicationList')
+    const properties = propertiesOf(list, 'ApplicationList')
+    properties.items = fromZod(z.array(poolRowSchema))
+    properties.unavailable = fromZod(
+        z
+            .array(
+                z.enum([
+                    'generator',
+                ]),
+            )
+            .describe(
+                'Services that could not be asked just now (`cv`, `readiness` and `stale` are null for every row then).',
+            ),
+    )
+    return withRequired(list, 'unavailable')
+})
+export type PoolList = Omit<Tracker['schemas']['ApplicationList'], 'items'> & {
+    items: PoolRow[]
+    unavailable: 'generator'[]
+}
+
+/** The day as its screen shows it: the tracker's day, each application to apply to a row, and the links waiting for a text. */
+export const todayViewSchema = derived('TodayView', fromZod => {
+    const today = upstreamSchema('tracker', 'Today')
+    const properties = propertiesOf(today, 'Today')
+    const apply = properties.apply
+    if (!apply) throw new Error('Today has no apply')
+    propertiesOf(apply, 'Today.apply').items = fromZod(z.array(poolRowSchema))
+    properties.needsText = fromZod(
+        z
+            .int()
+            .nullable()
+            .describe(
+                'How many of the caller’s links wait for a text (`GET /pool/needs-text`); null when sources cannot be asked.',
+            ),
+    )
+    properties.unavailable = fromZod(
+        z
+            .array(
+                z.enum([
+                    'generator',
+                    'sources',
+                ]),
+            )
+            .describe('Services that could not be asked just now.'),
+    )
+    return withRequired(today, 'needsText', 'unavailable')
+})
+export type TodayView = Omit<Today, 'apply'> & {
+    apply: Omit<Today['apply'], 'items'> & {
+        items: PoolRow[]
+    }
+    needsText: number | null
+    unavailable: ('generator' | 'sources')[]
+}
 
 /** The links that could not be read (sources' `needs_text`): the old sheet «Скинуть описание». */
 export const needsTextSchema = z
     .object({
         items: z.array(
             z.object({
-                raw: rawItemSchema,
+                raw: upstream('sources', 'RawItem'),
                 /** The application of the pool waiting for this link, if any. */
-                application: applicationSchema.nullable(),
+                application: upstream('tracker', 'Application').nullable(),
             }),
         ),
     })
     .meta({
         id: 'NeedsText',
     })
-export type NeedsText = z.infer<typeof needsTextSchema>
+export type NeedsText = {
+    items: {
+        raw: Sources['schemas']['RawItem']
+        application: Application | null
+    }[]
+}
 
 export const rebuildParts = [
     'vacancy',

@@ -168,6 +168,54 @@ describe('the profile, passed through to tailor-api-profile', () => {
         expect(none.status).toBe(404)
     })
 
+    it('passes a base CV upload on as it came, up to 2 MiB, and the preview', async () => {
+        const imported = {
+            baseCv: {
+                title: 'Senior Backend Engineer',
+            },
+            cases: {
+                matched: [],
+                proposed: [],
+            },
+            warnings: [],
+        }
+        t.profile.on('POST', '/profile/base-cv/import', {
+            body: imported,
+        })
+        t.profile.on('GET', '/profile/base-cv/preview', {
+            body: {
+                title: 'Senior Backend Engineer',
+            },
+        })
+        const person = await t.as()
+        const tex = '\\section{Experience}\n\\item Built the billing service'
+        const res = await person.post('/api/v1/profile/base-cv/import').attach('file', Buffer.from(tex), 'cv.tex')
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual(imported)
+        const [call] = t.profile.calls
+        expect(call?.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/)
+        expect(call?.headers.authorization).toBe(await t.bearer())
+        expect(String(call?.body)).toContain('Built the billing service')
+        expect(String(call?.body)).toContain('filename="cv.tex"')
+
+        // 2 MiB is the limit of this route only (the others take 1 MiB).
+        const big = await person
+            .post('/api/v1/profile/base-cv/import')
+            .attach('file', Buffer.alloc(1_900_000, 'x'), 'cv.pdf')
+        expect(big.status).toBe(200)
+        const tooBig = await person
+            .post('/api/v1/profile/base-cv/import')
+            .attach('file', Buffer.alloc(2 * 1024 * 1024, 'x'), 'cv.pdf')
+        expect(tooBig.status).toBe(413)
+        expect(tooBig.body.code).toBe('PAYLOAD_TOO_LARGE')
+        expect(t.profile.calls).toHaveLength(2)
+
+        expect((await person.get('/api/v1/profile/base-cv/preview')).body.title).toBe('Senior Backend Engineer')
+        expect(
+            (await t.http().post('/api/v1/profile/base-cv/import').attach('file', Buffer.from(tex), 'cv.tex')).status,
+        ).toBe(401)
+    })
+
     it('streams the master CV with its file name, and passes a 503 with retry-after and a 422 back', async () => {
         const pdf = Buffer.from('%PDF-1.7 a small one')
         t.profile.on('GET', '/profile/cv.pdf', {

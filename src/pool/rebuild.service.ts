@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common'
-import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
-import type { VacancyCard } from '../contracts/catalog.schemas.js'
-import type { applicationListSchema } from '../contracts/tracker/pool.schemas.js'
+import type { components as Catalog } from '../contracts/catalog.js'
+import type { components as Tracker } from '../contracts/tracker.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import type { RebuildPart, RebuildResult } from './pool.schemas.js'
 import { readinessOf } from './readiness.js'
 
-type Applications = z.infer<typeof applicationListSchema>
+type Applications = Tracker['schemas']['ApplicationList']
+type VacancyCard = Catalog['schemas']['VacancyCard']
 type Application = Applications['items'][number]
 
 /** An application at one of these was sent: what it was sent with is never rebuilt (D-175). */

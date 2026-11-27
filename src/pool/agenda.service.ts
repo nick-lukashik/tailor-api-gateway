@@ -1,16 +1,14 @@
 import { Injectable } from '@nestjs/common'
-import type { z } from 'zod'
-import type { rawListSchema } from '../contracts/sources.schemas.js'
-import type { todaySchema } from '../contracts/tracker/agenda.schemas.js'
-import type { applicationListSchema } from '../contracts/tracker/pool.schemas.js'
+import type { components as Sources } from '../contracts/sources.js'
+import type { components as Tracker } from '../contracts/tracker.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import { newestCvs } from './newest-cvs.js'
 import type { NeedsText, TodayView } from './pool.schemas.js'
 import { readinessOf } from './readiness.js'
 
-type Today = z.infer<typeof todaySchema>
-type RawList = z.infer<typeof rawListSchema>
-type Applications = z.infer<typeof applicationListSchema>
+type Today = Tracker['schemas']['Today']
+type RawList = Sources['schemas']['RawItemList']
+type Applications = Tracker['schemas']['ApplicationList']
 type Application = Applications['items'][number]
 
 /**

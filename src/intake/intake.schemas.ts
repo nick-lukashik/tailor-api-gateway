@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { runSchema } from '../contracts/sources.schemas.js'
+import { upstream } from '../openapi/upstream.js'
 import { intakeItemSchema } from './stage.js'
 
 /** One intake: the run of tailor-api-sources and how far each of its items got. */
 export const intakeProgressSchema = z
     .object({
-        run: runSchema,
+        run: upstream('sources', 'Run'),
         /** In the order they were given. */
         items: z.array(intakeItemSchema),
         /** Services that could not be asked just now: the stages of their part may be behind. */

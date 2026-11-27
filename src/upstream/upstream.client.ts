@@ -28,6 +28,11 @@ export type UpstreamRequest = {
     query?: Record<string, string | undefined>
     /** JSON body. */
     body?: unknown
+    /** A body passed on as it came (a multipart upload), with its own content type; instead of `body`. */
+    raw?: {
+        body: Buffer
+        contentType: string
+    }
     /** The caller's `Authorization` header, passed on as it came: every service checks the person itself. */
     authorization: string | undefined
     timeoutMs?: number
@@ -221,17 +226,25 @@ export class UpstreamClient implements OnModuleInit {
                               [REQUEST_ID_HEADER]: requestId,
                           }
                         : {}),
-                    ...(request.body === undefined
-                        ? {}
-                        : {
-                              'content-type': 'application/json',
-                          }),
+                    ...(request.raw
+                        ? {
+                              'content-type': request.raw.contentType,
+                          }
+                        : request.body === undefined
+                          ? {}
+                          : {
+                                'content-type': 'application/json',
+                            }),
                 },
-                ...(request.body === undefined
-                    ? {}
-                    : {
-                          body: JSON.stringify(request.body),
-                      }),
+                ...(request.raw
+                    ? {
+                          body: new Uint8Array(request.raw.body),
+                      }
+                    : request.body === undefined
+                      ? {}
+                      : {
+                            body: JSON.stringify(request.body),
+                        }),
                 signal: request.signal
                     ? AbortSignal.any([
                           deadline,
