@@ -4678,7 +4678,7 @@
             "bearer": []
           }
         ],
-        "summary": "Change the status, group, priority, notes or CV variant",
+        "summary": "Change the status, group, priority or notes",
         "tags": [
           "pool"
         ]
@@ -6399,14 +6399,6 @@
           "notes": {
             "type": "string"
           },
-          "cvVariant": {
-            "nullable": true,
-            "type": "string",
-            "enum": [
-              "with_ai_only",
-              "without_ai_only"
-            ]
-          },
           "externalRef": {
             "nullable": true,
             "type": "string"
@@ -6468,7 +6460,6 @@
           "group",
           "priority",
           "notes",
-          "cvVariant",
           "externalRef",
           "sameAs",
           "vacancy",
@@ -7036,15 +7027,6 @@
             "default": "",
             "type": "string",
             "maxLength": 20000
-          },
-          "cvVariant": {
-            "default": null,
-            "nullable": true,
-            "type": "string",
-            "enum": [
-              "with_ai_only",
-              "without_ai_only"
-            ]
           },
           "statusAt": {
             "type": "string",
@@ -7840,14 +7822,6 @@
           "notes": {
             "type": "string"
           },
-          "cvVariant": {
-            "nullable": true,
-            "type": "string",
-            "enum": [
-              "with_ai_only",
-              "without_ai_only"
-            ]
-          },
           "externalRef": {
             "nullable": true,
             "type": "string"
@@ -7914,7 +7888,6 @@
           "group",
           "priority",
           "notes",
-          "cvVariant",
           "externalRef",
           "sameAs",
           "vacancy",
@@ -13095,14 +13068,6 @@
           "notes": {
             "type": "string",
             "maxLength": 20000
-          },
-          "cvVariant": {
-            "nullable": true,
-            "type": "string",
-            "enum": [
-              "with_ai_only",
-              "without_ai_only"
-            ]
           }
         },
         "additionalProperties": false

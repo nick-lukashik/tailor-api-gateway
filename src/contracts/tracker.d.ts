@@ -81,7 +81,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Changes the status, group, priority, notes or CV variant
+         * Changes the status, group, priority or notes
          * @description Every change goes into the history; a new status is announced. 409 when `baseRevision` is not current.
          */
         patch: operations["PoolController_update_v1"];
@@ -334,8 +334,6 @@ export interface components {
             group: "A" | "B" | "C" | "D" | null;
             priority: number | null;
             notes: string;
-            /** @enum {string|null} */
-            cvVariant: "with_ai_only" | "without_ai_only" | null;
             externalRef: string | null;
             /** Format: uuid */
             sameAs: string | null;
@@ -405,11 +403,6 @@ export interface components {
             priority: number | null;
             /** @default  */
             notes: string;
-            /**
-             * @default null
-             * @enum {string|null}
-             */
-            cvVariant: "with_ai_only" | "without_ai_only" | null;
             /** Format: date-time */
             statusAt?: string;
             /** @default true */
@@ -497,8 +490,6 @@ export interface components {
             group?: "A" | "B" | "C" | "D" | null;
             priority?: number | null;
             notes?: string;
-            /** @enum {string|null} */
-            cvVariant?: "with_ai_only" | "without_ai_only" | null;
         };
         Today: {
             /** Format: date */
@@ -537,8 +528,6 @@ export interface components {
             group: "A" | "B" | "C" | "D" | null;
             priority: number | null;
             notes: string;
-            /** @enum {string|null} */
-            cvVariant: "with_ai_only" | "without_ai_only" | null;
             externalRef: string | null;
             /** Format: uuid */
             sameAs: string | null;

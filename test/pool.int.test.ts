@@ -15,7 +15,6 @@ const application = (overrides: Record<string, unknown> = {}) => ({
     group: 'A',
     priority: 1,
     notes: '',
-    cvVariant: null,
     externalRef: null,
     sameAs: null,
     vacancy: null,

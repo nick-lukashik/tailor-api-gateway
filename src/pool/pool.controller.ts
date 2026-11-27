@@ -175,7 +175,7 @@ export class PoolController {
 
     @Patch(':id')
     @ApiOperation({
-        summary: 'Change the status, group, priority, notes or CV variant',
+        summary: 'Change the status, group, priority or notes',
         description: '409 when `baseRevision` is not the current revision.',
     })
     @UpstreamInput('tracker', 'patch', '/applications/{id}')
