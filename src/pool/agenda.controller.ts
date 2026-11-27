@@ -82,7 +82,7 @@ export class AgendaController {
         summary:
             'The day: what to apply to (with each newest CV), "no answer?", interviews today and tomorrow, open tasks',
         description:
-            'To apply to: group A first, then priority, then fit, each group within its daily limit after today’s applications. "No answer?" is a list to look at; nothing changes the status by itself. `needsText` counts the links waiting for a text.',
+            'To apply to: group A first, then priority, then fit, every group, with no daily limit. "No answer?" is a list to look at; nothing changes the status by itself. `needsText` counts the links waiting for a text.',
     })
     @ApiOkResponse({
         standardSchema: todayViewSchema,
@@ -202,7 +202,7 @@ export class AgendaController {
 
     @Get('settings')
     @ApiOperation({
-        summary: 'The tracker’s settings: zone, "no answer?" days, goals, daily limits',
+        summary: 'The tracker’s settings: zone, "no answer?" days, goals',
     })
     @ApiOkResponse({
         standardSchema: settingsSchema,
