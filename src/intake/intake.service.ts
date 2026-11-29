@@ -1,15 +1,16 @@
 import { Injectable } from '@nestjs/common'
-import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
-import type { byRawSchema } from '../contracts/catalog.schemas.js'
-import type { parseListSchema } from '../contracts/parses.schemas.js'
-import type { RawItem, RunWithItems } from '../contracts/sources.schemas.js'
+import type { components as Catalog } from '../contracts/catalog.js'
+import type { components as Parser } from '../contracts/parser.js'
+import type { components as Sources } from '../contracts/sources.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import type { IntakeProgress } from './intake.schemas.js'
 import { type IntakeItem, intakeItem } from './stage.js'
 
-type Parses = z.infer<typeof parseListSchema>
-type Links = z.infer<typeof byRawSchema>
+type Parses = Parser['schemas']['ParseList']
+type Links = Catalog['schemas']['VacanciesByRaw']
+type RawItem = Sources['schemas']['RawItem']
+type RunWithItems = Sources['schemas']['RunWithItems']
 
 /**
  * The intake as one screen sees it: the run and its items from

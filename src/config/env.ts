@@ -28,6 +28,10 @@ export const envSchema = baseEnvSchema
         SOURCES_TOKEN: z.string().min(32, {
             error: 'at least 32 characters (the INTERNAL_API_TOKEN of tailor-api-sources)',
         }),
+        /** The INTERNAL_API_TOKEN of tailor-api-parser: a vacancy of the caller's application parsed again (rebuild). */
+        PARSER_TOKEN: z.string().min(32, {
+            error: 'at least 32 characters (the INTERNAL_API_TOKEN of tailor-api-parser)',
+        }),
         /** The INTERNAL_API_TOKEN of tailor-api-generator: the readiness of the caller's applications. */
         GENERATOR_TOKEN: z.string().min(32, {
             error: 'at least 32 characters (the INTERNAL_API_TOKEN of tailor-api-generator)',

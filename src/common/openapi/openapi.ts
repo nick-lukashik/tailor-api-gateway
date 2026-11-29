@@ -1,5 +1,5 @@
 import { applyDecorators, type INestApplication } from '@nestjs/common'
-import { ApiResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+import { ApiResponse, DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger'
 import { errorBodySchema } from '../http/app-error.js'
 
 const descriptions: Record<number, string> = {
@@ -43,10 +43,13 @@ export function setupOpenApi(
         title: string
         version: string
         ui: boolean
+        /** A last change of the generated document (the gateway adds the services' schemas). */
+        transform?: (document: OpenAPIObject) => OpenAPIObject
     },
 ) {
     const config = new DocumentBuilder().setTitle(options.title).setVersion(options.version).addBearerAuth().build()
-    const document = SwaggerModule.createDocument(app, config)
+    const created = SwaggerModule.createDocument(app, config)
+    const document = options.transform ? options.transform(created) : created
     SwaggerModule.setup('docs', app, document, {
         ui: options.ui,
         raw: [

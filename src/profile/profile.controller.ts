@@ -1,27 +1,66 @@
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import { Body, Controller, Get, Header, Param, Put, Res, StreamableFile } from '@nestjs/common'
-import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
-import type { Response } from 'express'
-import { TailorAccess } from '../access/access.guard.js'
-import { ApiErrors } from '../common/openapi/openapi.js'
 import {
-    profileConflictSchema,
-    profileSchema,
-    profileVersionListSchema,
-    profileVersionSchema,
-    savedProfileSchema,
-    saveProfileSchema,
-} from '../contracts/profile/profile-api.schemas.js'
+    Body,
+    Controller,
+    Get,
+    Header,
+    HttpCode,
+    HttpStatus,
+    Param,
+    Post,
+    Put,
+    Req,
+    Res,
+    StreamableFile,
+} from '@nestjs/common'
+import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
+import type { Request, Response } from 'express'
+import { TailorAccess } from '../access/access.guard.js'
+import { AppError } from '../common/http/app-error.js'
+import { ApiErrors } from '../common/openapi/openapi.js'
+import { UpstreamInput, upstreamRef } from '../openapi/upstream.js'
 import { RequestBudget } from '../request-budget.js'
 import { Bearer } from '../upstream/bearer.js'
-import { documented } from '../upstream/documented.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 
 /** tailor-api-profile gives the PDF tool 60 s and itself 65 s. */
 export const MASTER_CV_UPSTREAM_TIMEOUT_MS = 66_000
 /** Above it, so the service's answer comes first. */
 export const MASTER_CV_REQUEST_BUDGET_MS = 68_000
+
+/** The largest base CV upload (`.tex` or PDF) passed on to tailor-api-profile: this route only, the rest 1 MiB. */
+export const BASE_CV_MAX_BYTES = 2 * 1024 * 1024
+
+/**
+ * The body of a request as it came, at most `limit` bytes. Above it a 413;
+ * the rest is read and dropped, so the client gets the answer, not a reset.
+ */
+function readBody(request: Request, limit: number): Promise<Buffer> {
+    const tooLarge = () => new AppError('PAYLOAD_TOO_LARGE', 'Request body too large')
+    const declared = Number(request.headers['content-length'])
+    if (Number.isFinite(declared) && declared > 4 * limit) {
+        request.destroy()
+        return Promise.reject(tooLarge())
+    }
+    return new Promise((resolve, reject) => {
+        const chunks: Buffer[] = []
+        let size = 0
+        let over = false
+        request.on('data', (chunk: Buffer) => {
+            size += chunk.length
+            if (size > limit) over = true
+            if (!over) chunks.push(chunk)
+            // A body far over the limit is not read to its end.
+            else if (size > 4 * limit) {
+                request.destroy()
+                reject(tooLarge())
+            }
+        })
+        request.on('end', () => (over ? reject(tooLarge()) : resolve(Buffer.concat(chunks))))
+        request.on('error', reject)
+    })
+}
 
 /**
  * Everything tailor-api-profile exposes, under the same paths, passed on as it
@@ -39,7 +78,7 @@ export class ProfileController {
         summary: 'The profile document and its version; 404 before the first save',
     })
     @ApiOkResponse({
-        standardSchema: profileSchema,
+        schema: upstreamRef('profile', 'Profile'),
     })
     @ApiErrors(401, 403, 404)
     get(@Bearer() authorization: string | undefined) {
@@ -56,21 +95,16 @@ export class ProfileController {
         description:
             'Every field of `document` has a default, so `{}` is a valid, empty profile; the exact schema of what is accepted is `GET /profile/schema`. Unknown fields are refused.',
     })
+    @UpstreamInput('profile', 'put', '/profile')
     @ApiOkResponse({
-        standardSchema: savedProfileSchema,
+        schema: upstreamRef('profile', 'SavedProfile'),
     })
     @ApiConflictResponse({
         description: '`baseVersion` is not the current version (CONFLICT); nothing was saved',
-        standardSchema: profileConflictSchema,
+        schema: upstreamRef('profile', 'ProfileConflict'),
     })
     @ApiErrors(400, 401, 403, 413)
-    save(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: documented(saveProfileSchema),
-        })
-        body: unknown,
-    ) {
+    save(@Bearer() authorization: string | undefined, @Body() body: unknown) {
         return this.upstream.json('profile', {
             method: 'PUT',
             path: '/profile',
@@ -84,7 +118,7 @@ export class ProfileController {
         summary: 'The saved versions, newest first, without the documents (at most 100)',
     })
     @ApiOkResponse({
-        standardSchema: profileVersionListSchema,
+        schema: upstreamRef('profile', 'ProfileVersionList'),
     })
     @ApiErrors(401, 403)
     versions(@Bearer() authorization: string | undefined) {
@@ -106,7 +140,7 @@ export class ProfileController {
         },
     })
     @ApiOkResponse({
-        standardSchema: profileVersionSchema,
+        schema: upstreamRef('profile', 'ProfileVersion'),
     })
     @ApiErrors(401, 403, 404)
     version(@Bearer() authorization: string | undefined, @Param('version') version: string) {
@@ -131,6 +165,48 @@ export class ProfileController {
     schema(@Bearer() authorization: string | undefined) {
         return this.upstream.json('profile', {
             path: '/profile/schema',
+            authorization,
+        })
+    }
+
+    @Post('base-cv/import')
+    @HttpCode(HttpStatus.OK)
+    @RequestBudget(30_000)
+    @ApiOperation({
+        summary: 'Read a base CV (`.tex` or PDF, one file, multipart) into the base CV structure, without saving',
+        description:
+            'Passed on to tailor-api-profile as it came, up to 2 MiB (this route only). The answer is the structure, the matched and proposed cases and warnings; the person edits it and saves it with `PUT /profile`.',
+    })
+    @UpstreamInput('profile', 'post', '/profile/base-cv/import')
+    @ApiOkResponse({
+        schema: upstreamRef('profile', 'BaseCvImport'),
+    })
+    @ApiErrors(400, 401, 403, 413, 422)
+    async importBaseCv(@Bearer() authorization: string | undefined, @Req() request: Request) {
+        const body = await readBody(request, BASE_CV_MAX_BYTES)
+        return this.upstream.json('profile', {
+            method: 'POST',
+            path: '/profile/base-cv/import',
+            raw: {
+                body,
+                contentType: request.headers['content-type'] ?? 'application/octet-stream',
+            },
+            authorization,
+            timeoutMs: 25_000,
+        })
+    }
+
+    @Get('base-cv/preview')
+    @ApiOperation({
+        summary: 'What the master CV prints, as JSON: title, stack line, summary, employments with bullets, skill rows',
+    })
+    @ApiOkResponse({
+        schema: upstreamRef('profile', 'BaseCvPreview'),
+    })
+    @ApiErrors(401, 403, 404)
+    preview(@Bearer() authorization: string | undefined) {
+        return this.upstream.json('profile', {
+            path: '/profile/base-cv/preview',
             authorization,
         })
     }

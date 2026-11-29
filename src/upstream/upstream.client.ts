@@ -28,6 +28,11 @@ export type UpstreamRequest = {
     query?: Record<string, string | undefined>
     /** JSON body. */
     body?: unknown
+    /** A body passed on as it came (a multipart upload), with its own content type; instead of `body`. */
+    raw?: {
+        body: Buffer
+        contentType: string
+    }
     /** The caller's `Authorization` header, passed on as it came: every service checks the person itself. */
     authorization: string | undefined
     timeoutMs?: number
@@ -183,6 +188,15 @@ export class UpstreamClient implements OnModuleInit {
      * `POST /internal/*` of tailor-api-generator with its service token. The
      * body names the person: only the verified caller's id may go into it.
      */
+    /** `POST /internal/*` of tailor-api-parser with its service token: only for a vacancy of the caller's application. */
+    parserInternal<T>(path: string): Promise<T> {
+        return this.json<T>('parser', {
+            method: 'POST',
+            path,
+            authorization: `Bearer ${this.config.parserToken}`,
+        })
+    }
+
     generatorInternal<T>(path: string, body: unknown): Promise<T> {
         return this.json<T>('generator', {
             method: 'POST',
@@ -221,17 +235,25 @@ export class UpstreamClient implements OnModuleInit {
                               [REQUEST_ID_HEADER]: requestId,
                           }
                         : {}),
-                    ...(request.body === undefined
-                        ? {}
-                        : {
-                              'content-type': 'application/json',
-                          }),
+                    ...(request.raw
+                        ? {
+                              'content-type': request.raw.contentType,
+                          }
+                        : request.body === undefined
+                          ? {}
+                          : {
+                                'content-type': 'application/json',
+                            }),
                 },
-                ...(request.body === undefined
-                    ? {}
-                    : {
-                          body: JSON.stringify(request.body),
-                      }),
+                ...(request.raw
+                    ? {
+                          body: new Uint8Array(request.raw.body),
+                      }
+                    : request.body === undefined
+                      ? {}
+                      : {
+                            body: JSON.stringify(request.body),
+                        }),
                 signal: request.signal
                     ? AbortSignal.any([
                           deadline,

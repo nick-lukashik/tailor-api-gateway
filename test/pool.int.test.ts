@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { GENERATOR_TOKEN, OWNER, startApp, type TestApp } from './harness.js'
+import { GENERATOR_TOKEN, OWNER, PARSER_TOKEN, startApp, type TestApp } from './harness.js'
 import { readinessReply } from './readiness.js'
 
 const APPLICATION = '019a5f00-0000-7000-8000-0000000000f1'
@@ -15,7 +15,6 @@ const application = (overrides: Record<string, unknown> = {}) => ({
     group: 'A',
     priority: 1,
     notes: '',
-    cvVariant: null,
     externalRef: null,
     sameAs: null,
     vacancy: null,
@@ -667,14 +666,7 @@ describe('the pool through the gateway', () => {
             status: 500,
             body: {},
         })
-        t.catalog.on('GET', `/vacancies/${VACANCY}`, {
-            body: {
-                source: {
-                    rawId: '019a5f00-0000-7000-8000-0000000000b9',
-                },
-            },
-        })
-        t.parser.on('POST', '/parses/retry', {
+        t.parser.on('POST', `/internal/vacancies/${VACANCY}/reparse`, {
             status: 409,
             body: {
                 code: 'CONFLICT',
@@ -749,9 +741,9 @@ describe('the pool through the gateway', () => {
             vacancyId: VACANCY,
             force: true,
         })
-        expect(t.parser.calls.at(-1)?.body).toEqual({
-            rawId: '019a5f00-0000-7000-8000-0000000000b9',
-        })
+        // The vacancy is parsed again through the parser's internal route, with its service token.
+        expect(t.parser.calls.at(-1)?.headers.authorization).toBe(`Bearer ${PARSER_TOKEN}`)
+        expect(t.catalog.calls).toEqual([])
         expect(t.generator.calls.some(call => call.url === '/api/v1/cvs')).toBe(false)
 
         // One application, every part asked for whatever its rules: a part waits for the one it is built from.

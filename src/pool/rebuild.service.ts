@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common'
-import type { z } from 'zod'
 import { AppError } from '../common/http/app-error.js'
-import type { VacancyCard } from '../contracts/catalog.schemas.js'
-import type { applicationListSchema } from '../contracts/tracker/pool.schemas.js'
+import type { components as Tracker } from '../contracts/tracker.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import type { RebuildPart, RebuildResult } from './pool.schemas.js'
 import { readinessOf } from './readiness.js'
 
-type Applications = z.infer<typeof applicationListSchema>
+type Applications = Tracker['schemas']['ApplicationList']
 type Application = Applications['items'][number]
 
 /** An application at one of these was sent: what it was sent with is never rebuilt (D-175). */
@@ -50,8 +48,9 @@ const CONCURRENCY = 5
 /**
  * "Build anew by today's rules" for applications of the pool: which parts
  * are stale comes from the generator; the parts start through the routes
- * that make them (the parser's retry, the generator's matches, CVs and
- * packs), each with the person's token. Nothing is rebuilt by itself.
+ * that make them: the parser's internal reparse (its service token, for a
+ * vacancy of the caller's own application), the generator's matches, CVs
+ * and packs (the person's token). Nothing is rebuilt by itself.
  */
 @Injectable()
 export class RebuildService {
@@ -189,25 +188,14 @@ export class RebuildService {
             vacancyId: application.vacancyId,
         }
         try {
-            if (part === 'vacancy') {
-                const card = await this.upstream.json<VacancyCard>('catalog', {
-                    path: `/vacancies/${application.vacancyId}`,
-                    authorization,
-                })
+            if (part === 'vacancy')
                 await this.upstream
-                    .json('parser', {
-                        method: 'POST',
-                        path: '/parses/retry',
-                        body: {
-                            rawId: card.source.rawId,
-                        },
-                        authorization,
-                    })
+                    .parserInternal(`/internal/vacancies/${application.vacancyId}/reparse`)
                     .catch((error: unknown) => {
                         // A parse of it already under way is the rebuild asked for.
                         if (!(error instanceof AppError && error.code === 'CONFLICT')) throw error
                     })
-            } else if (part === 'match')
+            else if (part === 'match')
                 await this.upstream.json('generator', {
                     method: 'POST',
                     path: '/matches',

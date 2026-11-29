@@ -20,21 +20,9 @@ import { Caller } from '@nick-lukashik/auth/nest'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
-import { cvListSchema, cvSchema } from '../contracts/generator/cvs.schemas.js'
-import { matchSchema } from '../contracts/generator/matches.schemas.js'
-import { editPackSchema, packListSchema, packSchema } from '../contracts/generator/packs.schemas.js'
-import { savedAnswerSchema } from '../contracts/profile/profile-api.schemas.js'
-import {
-    applicationListQuerySchema,
-    applicationSchema,
-    appliedBeforeQuerySchema,
-    appliedBeforeSchema,
-    createApplicationSchema,
-    updateApplicationSchema,
-} from '../contracts/tracker/pool.schemas.js'
+import { UpstreamInput, upstreamRef } from '../openapi/upstream.js'
 import { RequestBudget } from '../request-budget.js'
 import { Bearer } from '../upstream/bearer.js'
-import { documented } from '../upstream/documented.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import {
     applicationViewSchema,
@@ -99,18 +87,12 @@ export class PoolController {
         description:
             'Several comma-separated values of one filter are OR; filters combine with AND. `sort=queue` (default): group A first, then priority, then the oldest. `total` counts every page.',
     })
+    @UpstreamInput('tracker', 'get', '/applications')
     @ApiOkResponse({
         standardSchema: poolListSchema,
     })
     @ApiErrors(400, 401, 403)
-    list(
-        @Caller() caller: AccessClaims,
-        @Bearer() authorization: string | undefined,
-        @Query({
-            schema: documented(applicationListQuerySchema),
-        })
-        query: unknown,
-    ) {
+    list(@Caller() caller: AccessClaims, @Bearer() authorization: string | undefined, @Query() query: unknown) {
         return this.pool.list(queryOf(query), caller.userId, authorization)
     }
 
@@ -120,17 +102,12 @@ export class PoolController {
         description:
             '409 with `applicationId` when the vacancy, or the `externalRef`, is in the pool already. `statusAt` and `countInFunnel: false` enter an application afterwards.',
     })
+    @UpstreamInput('tracker', 'post', '/applications')
     @ApiCreatedResponse({
-        standardSchema: applicationSchema,
+        schema: upstreamRef('tracker', 'Application'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
-    add(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: documented(createApplicationSchema),
-        })
-        body: unknown,
-    ) {
+    add(@Bearer() authorization: string | undefined, @Body() body: unknown) {
         return this.upstream.json('tracker', {
             method: 'POST',
             path: '/applications',
@@ -143,17 +120,12 @@ export class PoolController {
     @ApiOperation({
         summary: 'The caller’s applications to a company that got as far as `applied`: by `company` or by `vacancyId`',
     })
+    @UpstreamInput('tracker', 'get', '/applications/applied-before')
     @ApiOkResponse({
-        standardSchema: appliedBeforeSchema,
+        schema: upstreamRef('tracker', 'AppliedBefore'),
     })
     @ApiErrors(400, 401, 403, 404)
-    appliedBefore(
-        @Bearer() authorization: string | undefined,
-        @Query({
-            schema: documented(appliedBeforeQuerySchema),
-        })
-        query: unknown,
-    ) {
+    appliedBefore(@Bearer() authorization: string | undefined, @Query() query: unknown) {
         return this.upstream.json('tracker', {
             path: '/applications/applied-before',
             query: queryOf(query),
@@ -203,20 +175,18 @@ export class PoolController {
 
     @Patch(':id')
     @ApiOperation({
-        summary: 'Change the status, group, priority, notes or CV variant',
+        summary: 'Change the status, group, priority or notes',
         description: '409 when `baseRevision` is not the current revision.',
     })
+    @UpstreamInput('tracker', 'patch', '/applications/{id}')
     @ApiOkResponse({
-        standardSchema: applicationSchema,
+        schema: upstreamRef('tracker', 'Application'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
     update(
         @Bearer() authorization: string | undefined,
         @Param('id', applicationId()) id: string,
-        @Body({
-            schema: documented(updateApplicationSchema),
-        })
-        body: unknown,
+        @Body() body: unknown,
     ) {
         return this.upstream.json('tracker', {
             method: 'PATCH',
@@ -265,7 +235,7 @@ export class PoolController {
             'One model call, unless a match of the same profile and vacancy versions exists (`force: true` makes a new one). 409 while the application has no vacancy. Follow it at `GET /pool/{id}`.',
     })
     @ApiAcceptedResponse({
-        standardSchema: matchSchema,
+        schema: upstreamRef('generator', 'Match'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
     match(
@@ -288,7 +258,7 @@ export class PoolController {
             'One model call for the bullets and the summary, the rest by code, fitted to the profile’s pages in the PDF tool. A version under way is returned instead of a second one. 409 while the application has no vacancy, or (`reason: match_missing`) its vacancy has no finished match. Follow it at `GET /pool/{id}` (`cvUnderWay`, then `cv`).',
     })
     @ApiAcceptedResponse({
-        standardSchema: cvSchema,
+        schema: upstreamRef('generator', 'Cv'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
     cv(
@@ -308,7 +278,7 @@ export class PoolController {
         description: '`file.publicUrl` is the link for an employer: it always serves the newest ready version.',
     })
     @ApiOkResponse({
-        standardSchema: cvSchema,
+        schema: upstreamRef('generator', 'Cv'),
     })
     @ApiErrors(401, 403, 404)
     latestCv(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
@@ -326,7 +296,7 @@ export class PoolController {
         summary: 'Every CV version of the application, newest first, with what each was made from',
     })
     @ApiOkResponse({
-        standardSchema: cvListSchema,
+        schema: upstreamRef('generator', 'CvList'),
     })
     @ApiErrors(401, 403)
     cvs(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
@@ -345,7 +315,7 @@ export class PoolController {
         summary: 'One CV version of the application',
     })
     @ApiOkResponse({
-        standardSchema: cvSchema,
+        schema: upstreamRef('generator', 'Cv'),
     })
     @ApiErrors(401, 403, 404)
     cvVersion(
@@ -481,7 +451,7 @@ export class PoolController {
             'Facts only from the profile (a missing one stays empty), kept answers from the answers bank, one model call for the texts and the rest, a claim check against the CV. The newest ready CV’s link goes into the texts. 409 while the application has no vacancy. Follow it at `GET /pool/{id}/pack`.',
     })
     @ApiAcceptedResponse({
-        standardSchema: packSchema,
+        schema: upstreamRef('generator', 'Pack'),
     })
     @ApiErrors(401, 403, 404, 409)
     makePack(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
@@ -493,7 +463,7 @@ export class PoolController {
         summary: 'The newest ready pack of the application with the person’s edits in; 404 when there is none',
     })
     @ApiOkResponse({
-        standardSchema: packSchema,
+        schema: upstreamRef('generator', 'Pack'),
     })
     @ApiErrors(401, 403, 404)
     latestPack(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
@@ -511,7 +481,7 @@ export class PoolController {
         summary: 'Every pack version of the application, newest first',
     })
     @ApiOkResponse({
-        standardSchema: packListSchema,
+        schema: upstreamRef('generator', 'PackList'),
     })
     @ApiErrors(401, 403)
     packs(@Bearer() authorization: string | undefined, @Param('id', applicationId()) id: string) {
@@ -530,18 +500,16 @@ export class PoolController {
         summary: 'Replace a text (`kind`) or a form answer (`kind: answer`, `key`) with the person’s own',
         description: 'An empty text goes back to the made one. 409 while the pack is not ready.',
     })
+    @UpstreamInput('generator', 'patch', '/packs/{id}')
     @ApiOkResponse({
-        standardSchema: packSchema,
+        schema: upstreamRef('generator', 'Pack'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
     editPack(
         @Bearer() authorization: string | undefined,
         @Param('id', applicationId()) id: string,
         @Param('packId', packId()) pack: string,
-        @Body({
-            schema: documented(editPackSchema),
-        })
-        body: unknown,
+        @Body() body: unknown,
     ) {
         return this.pool.editPack(id, pack, body, authorization)
     }
@@ -554,7 +522,7 @@ export class PoolController {
             'The answer as the person edited it, else as made. It replaces the bank answer it came from, else it is added under its kind of question (`questionClass`, by default the one Tailor recognised; 400 when there is none). 409 for an empty answer.',
     })
     @ApiOkResponse({
-        standardSchema: savedAnswerSchema,
+        schema: upstreamRef('profile', 'SavedAnswer'),
     })
     @ApiErrors(400, 401, 403, 404, 409)
     keepAnswer(

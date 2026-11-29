@@ -45,7 +45,7 @@ describe('health, OpenAPI, metrics', () => {
         })
     })
 
-    it('serves one OpenAPI document for the web, generated from the Zod schemas', async () => {
+    it('serves one OpenAPI document for the web: its own Zod schemas and the services’ snapshots', async () => {
         const res = await t.http().get('/openapi.json')
         expect(res.status).toBe(200)
         expect(res.body.info.title).toBe('tailor-api-gateway')
@@ -81,6 +81,8 @@ describe('health, OpenAPI, metrics', () => {
             '/api/v1/pool/{id}/packs/{packId}/cover-letter.pdf',
             '/api/v1/pool/{id}/rebuild',
             '/api/v1/profile',
+            '/api/v1/profile/base-cv/import',
+            '/api/v1/profile/base-cv/preview',
             '/api/v1/profile/cv.pdf',
             '/api/v1/profile/schema',
             '/api/v1/profile/versions',
@@ -116,9 +118,13 @@ describe('health, OpenAPI, metrics', () => {
                 'unavailable',
             ]),
         )
-        expect(schemas.VacancyView.required).toEqual(
+        // The card of the catalog with what the gateway joins to it.
+        expect(schemas.VacancyView.allOf[0]).toEqual({
+            $ref: '#/components/schemas/VacancyCard',
+        })
+        expect(schemas.VacancyCard.required).toContain('document')
+        expect(schemas.VacancyView.allOf[1].required).toEqual(
             expect.arrayContaining([
-                'document',
                 'raw',
                 'parseReport',
             ]),
