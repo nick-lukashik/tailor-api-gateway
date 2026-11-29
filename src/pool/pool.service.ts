@@ -9,6 +9,7 @@ import type { applicationDetailSchema, applicationListSchema } from '../contract
 import { UpstreamClient } from '../upstream/upstream.client.js'
 import { newestCvs } from './newest-cvs.js'
 import type { ApplicationView, KeepAnswer, PoolList, RunCv, RunMatch } from './pool.schemas.js'
+import { readinessOf } from './readiness.js'
 
 type Detail = z.infer<typeof applicationDetailSchema>
 type Match = z.infer<typeof matchSchema>
@@ -28,33 +29,36 @@ type Applications = z.infer<typeof applicationListSchema>
 export class PoolService {
     constructor(private readonly upstream: UpstreamClient) {}
 
-    /** The tracker's list with the newest CV of each row, in one call to the generator. */
-    async list(query: Record<string, string>, authorization: string | undefined): Promise<PoolList> {
+    /** The tracker's list with the newest CV, the readiness and the stale flags of each row, from the generator. */
+    async list(query: Record<string, string>, userId: string, authorization: string | undefined): Promise<PoolList> {
         const list = await this.upstream.json<Applications>('tracker', {
             path: '/applications',
             query,
             authorization,
         })
-        const byApplication = await newestCvs(
-            this.upstream,
-            list.items.map(item => item.id),
-            authorization,
-        )
+        const ids = list.items.map(item => item.id)
+        const [byApplication, ready] = await Promise.all([
+            newestCvs(this.upstream, ids, authorization),
+            readinessOf(this.upstream, userId, ids),
+        ])
         return {
             ...list,
             items: list.items.map(item => ({
                 ...item,
                 cv: byApplication?.get(item.id) ?? null,
+                readiness: ready?.get(item.id)?.readiness ?? null,
+                stale: ready?.get(item.id)?.stale ?? null,
             })),
-            unavailable: byApplication
-                ? []
-                : [
-                      'generator',
-                  ],
+            unavailable:
+                byApplication && ready
+                    ? []
+                    : [
+                          'generator',
+                      ],
         }
     }
 
-    async application(id: string, authorization: string | undefined): Promise<ApplicationView> {
+    async application(id: string, userId: string, authorization: string | undefined): Promise<ApplicationView> {
         const detail = await this.upstream.json<Detail>('tracker', {
             path: `/applications/${id}`,
             authorization,
@@ -65,6 +69,8 @@ export class PoolService {
             matchUnderWay: null,
             cv: null,
             cvUnderWay: null,
+            readiness: null,
+            stale: null,
         }
         if (!vacancyId)
             return {
@@ -73,7 +79,7 @@ export class PoolService {
                 unavailable: [],
             }
         // Each read on its own: a failed one leaves its fields null and names the generator in `unavailable`.
-        const [matches, cvs] = await Promise.all([
+        const [matches, cvs, ready] = await Promise.all([
             this.upstream
                 .json<Matches>('generator', {
                     path: '/matches',
@@ -94,6 +100,9 @@ export class PoolService {
                     authorization,
                 })
                 .catch(() => undefined),
+            readinessOf(this.upstream, userId, [
+                id,
+            ]),
         ])
         const live = (status: string) =>
             [
@@ -108,8 +117,10 @@ export class PoolService {
             matchUnderWay: matches?.items.find(item => item.status === 'queued' || item.status === 'running') ?? null,
             cv: cvs?.items.find(item => item.status === 'ready') ?? null,
             cvUnderWay: cvs?.items.find(item => live(item.status)) ?? null,
+            readiness: ready?.get(id)?.readiness ?? null,
+            stale: ready?.get(id)?.stale ?? null,
             unavailable:
-                matches && cvs
+                matches && cvs && ready
                     ? []
                     : [
                           'generator',

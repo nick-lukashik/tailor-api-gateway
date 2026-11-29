@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { startApp, type TestApp } from './harness.js'
+import { readinessReply } from './readiness.js'
 
 const APPLICATION = '019a5f00-0000-7000-8000-0000000000f1'
 const OTHER_APPLICATION = '019a5f00-0000-7000-8000-0000000000f2'
@@ -109,6 +110,7 @@ describe('the agenda through the gateway', () => {
                 ],
             },
         })
+        t.generator.on('POST', '/internal/applications/readiness', readinessReply())
         const person = await t.as()
         const today = await person.get('/api/v1/pool/today?limit=5')
         expect(today.status).toBe(200)
@@ -119,6 +121,12 @@ describe('the agenda through the gateway', () => {
                     {
                         id: APPLICATION,
                         cv: null,
+                        readiness: {
+                            match: 'ready',
+                        },
+                        stale: {
+                            cv: false,
+                        },
                     },
                 ],
             },

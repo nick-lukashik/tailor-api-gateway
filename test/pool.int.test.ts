@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { startApp, type TestApp } from './harness.js'
+import { GENERATOR_TOKEN, OWNER, startApp, type TestApp } from './harness.js'
+import { readinessReply } from './readiness.js'
 
 const APPLICATION = '019a5f00-0000-7000-8000-0000000000f1'
 const VACANCY = '019a5f00-0000-7000-8000-0000000000d1'
@@ -78,6 +79,8 @@ describe('the pool through the gateway', () => {
             t.generator,
             t.sources,
             t.profile,
+            t.catalog,
+            t.parser,
         ])
             service.reset()
     })
@@ -144,7 +147,43 @@ describe('the pool through the gateway', () => {
                 ],
             },
         })
+        t.generator.on(
+            'POST',
+            '/internal/applications/readiness',
+            readinessReply({
+                [APPLICATION]: {
+                    cv: 'running',
+                    stale: {
+                        vacancy: false,
+                        match: true,
+                        cv: false,
+                        materials: false,
+                    },
+                },
+            }),
+        )
         const page = (await person.get('/api/v1/pool')).body
+        expect(page.items[0]).toMatchObject({
+            readiness: {
+                match: 'ready',
+                cv: 'running',
+                answers: 'none',
+                letters: 'none',
+            },
+            stale: {
+                match: true,
+            },
+        })
+        // The readiness is asked with the generator's service token, for the verified caller only.
+        const asked = t.generator.calls.find(call => call.url === '/api/v1/internal/applications/readiness')
+        expect(asked?.headers.authorization).toBe(`Bearer ${GENERATOR_TOKEN}`)
+        expect(asked?.body).toEqual({
+            userId: OWNER,
+            applicationIds: [
+                APPLICATION,
+                '019a5f00-0000-7000-8000-0000000000f2',
+            ],
+        })
         expect(
             page.items.map(
                 (item: {
@@ -158,7 +197,7 @@ describe('the pool through the gateway', () => {
             null,
         ])
         expect(page.unavailable).toEqual([])
-        expect(t.generator.calls.at(-1)?.url).toBe(
+        expect(t.generator.calls.map(call => call.url)).toContain(
             `/api/v1/cvs/newest?applicationIds=${APPLICATION}%2C019a5f00-0000-7000-8000-0000000000f2`,
         )
         t.generator.on('GET', '/cvs/newest', {
@@ -167,6 +206,7 @@ describe('the pool through the gateway', () => {
         })
         const degraded = (await person.get('/api/v1/pool')).body
         expect(degraded.items[0].cv).toBeNull()
+        expect(degraded.items[0].readiness).not.toBeNull()
         expect(degraded.unavailable).toEqual([
             'generator',
         ])
@@ -236,6 +276,7 @@ describe('the pool through the gateway', () => {
                 },
             }
         })
+        t.generator.on('POST', '/internal/applications/readiness', readinessReply())
         const page = (await (await t.as()).get('/api/v1/pool?limit=200')).body
         expect(page.unavailable).toEqual([])
         expect(page.items).toHaveLength(200)
@@ -263,15 +304,18 @@ describe('the pool through the gateway', () => {
                 ],
             },
         })
+        t.generator.on('POST', '/internal/applications/readiness', readinessReply())
         const person = await t.as()
         const view = (await person.get(`/api/v1/pool/${APPLICATION}`)).body
         expect(view.match.id).toBe(MATCH)
+        expect(view.readiness.match).toBe('ready')
         expect(view.matchUnderWay.status).toBe('running')
         expect(view.cv.file.publicUrl).toContain(APPLICATION)
         expect(view.cvUnderWay.status).toBe('composing')
         expect(view.unavailable).toEqual([])
         expect(t.generator.calls.map(call => call.url).sort()).toEqual([
             `/api/v1/cvs?applicationId=${APPLICATION}&limit=10`,
+            '/api/v1/internal/applications/readiness',
             `/api/v1/matches?vacancyId=${VACANCY}&limit=10`,
         ])
 
@@ -545,5 +589,232 @@ describe('the pool through the gateway', () => {
                 })
             ).status,
         ).toBe(404)
+    })
+
+    it('rebuilds what is stale in dependency order, never what was sent', async () => {
+        const id = (n: number) => `019a5f00-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`
+        const rows = [
+            application({
+                id: id(1),
+            }),
+            application({
+                id: id(2),
+                status: 'applied',
+            }),
+            application({
+                id: id(3),
+                vacancyId: null,
+            }),
+            application({
+                id: id(4),
+            }),
+            application({
+                id: id(5),
+                status: 'to_apply',
+            }),
+            application({
+                id: id(6),
+            }),
+        ]
+        t.tracker.on('GET', '/applications', call => {
+            const asked = new URL(call.url, 'http://tracker').searchParams.get('ids')?.split(',') ?? []
+            return {
+                body: {
+                    items: rows.filter(row => asked.includes(row.id)),
+                    total: asked.length,
+                    nextCursor: null,
+                },
+            }
+        })
+        const stale = (parts: Partial<Record<'vacancy' | 'match' | 'cv' | 'materials', boolean>>) => ({
+            stale: {
+                vacancy: false,
+                match: false,
+                cv: false,
+                materials: false,
+                ...parts,
+            },
+        })
+        t.generator.on(
+            'POST',
+            '/internal/applications/readiness',
+            readinessReply({
+                [id(1)]: stale({
+                    match: true,
+                    cv: true,
+                }),
+                [id(2)]: stale({
+                    cv: true,
+                }),
+                [id(5)]: stale({
+                    vacancy: true,
+                    cv: true,
+                }),
+                [id(6)]: stale({
+                    materials: true,
+                }),
+            }),
+        )
+        t.generator.on('POST', '/matches', {
+            status: 202,
+            body: match('queued'),
+        })
+        t.generator.on('POST', '/cvs', {
+            status: 202,
+            body: cv('queued'),
+        })
+        t.generator.on('POST', '/packs', {
+            status: 500,
+            body: {},
+        })
+        t.catalog.on('GET', `/vacancies/${VACANCY}`, {
+            body: {
+                source: {
+                    rawId: '019a5f00-0000-7000-8000-0000000000b9',
+                },
+            },
+        })
+        t.parser.on('POST', '/parses/retry', {
+            status: 409,
+            body: {
+                code: 'CONFLICT',
+                message: 'A parse is under way',
+                requestId: 'theirs',
+            },
+        })
+        const person = await t.as()
+        const res = await person.post('/api/v1/pool/rebuild').send({
+            applicationIds: rows.map(row => row.id),
+        })
+        expect(res.status).toBe(200)
+        expect(res.body).toEqual({
+            started: [
+                {
+                    applicationId: id(1),
+                    parts: [
+                        'match',
+                    ],
+                },
+                {
+                    applicationId: id(5),
+                    parts: [
+                        'vacancy',
+                    ],
+                },
+            ],
+            later: [
+                {
+                    applicationId: id(1),
+                    parts: [
+                        'cv',
+                    ],
+                    after: [
+                        'match',
+                    ],
+                },
+                {
+                    applicationId: id(5),
+                    parts: [
+                        'cv',
+                    ],
+                    after: [
+                        'vacancy',
+                    ],
+                },
+            ],
+            skipped: [
+                {
+                    applicationId: id(2),
+                    reason: 'sent',
+                },
+                {
+                    applicationId: id(3),
+                    reason: 'no_vacancy',
+                },
+                {
+                    applicationId: id(4),
+                    reason: 'not_stale',
+                },
+            ],
+            failed: [
+                {
+                    applicationId: id(6),
+                    part: 'materials',
+                    code: 'UNAVAILABLE',
+                },
+            ],
+        })
+        expect(t.generator.calls.find(call => call.url === '/api/v1/matches')?.body).toEqual({
+            applicationId: id(1),
+            vacancyId: VACANCY,
+            force: true,
+        })
+        expect(t.parser.calls.at(-1)?.body).toEqual({
+            rawId: '019a5f00-0000-7000-8000-0000000000b9',
+        })
+        expect(t.generator.calls.some(call => call.url === '/api/v1/cvs')).toBe(false)
+
+        // One application, every part asked for whatever its rules: a part waits for the one it is built from.
+        t.generator.calls.length = 0
+        const one = await person.post(`/api/v1/pool/${id(4)}/rebuild`).send({
+            parts: [
+                'cv',
+                'materials',
+            ],
+            onlyStale: false,
+        })
+        expect(one.body).toMatchObject({
+            started: [
+                {
+                    applicationId: id(4),
+                    parts: [
+                        'cv',
+                    ],
+                },
+            ],
+            later: [
+                {
+                    applicationId: id(4),
+                    parts: [
+                        'materials',
+                    ],
+                },
+            ],
+        })
+        expect(t.generator.calls.map(call => call.url)).toEqual([
+            '/api/v1/cvs',
+        ])
+        expect((await person.post(`/api/v1/pool/${id(2)}/rebuild`).send({})).body.skipped).toEqual([
+            {
+                applicationId: id(2),
+                reason: 'sent',
+            },
+        ])
+
+        const unknown = await person.post('/api/v1/pool/rebuild').send({
+            applicationIds: [
+                '019a5f00-0000-7000-8000-0000000001ff',
+            ],
+        })
+        expect(unknown.status).toBe(404)
+        const tooMany = await person.post('/api/v1/pool/rebuild').send({
+            applicationIds: Array.from(
+                {
+                    length: 101,
+                },
+                (_, index) => id(index),
+            ),
+        })
+        expect(tooMany.status).toBe(400)
+        t.generator.on('POST', '/internal/applications/readiness', {
+            status: 500,
+            body: {},
+        })
+        const down = await person.post('/api/v1/pool/rebuild').send({
+            applicationIds: [
+                id(1),
+            ],
+        })
+        expect(down.status).toBe(503)
     })
 })

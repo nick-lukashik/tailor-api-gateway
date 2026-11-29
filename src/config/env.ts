@@ -28,6 +28,10 @@ export const envSchema = baseEnvSchema
         SOURCES_TOKEN: z.string().min(32, {
             error: 'at least 32 characters (the INTERNAL_API_TOKEN of tailor-api-sources)',
         }),
+        /** The INTERNAL_API_TOKEN of tailor-api-generator: the readiness of the caller's applications. */
+        GENERATOR_TOKEN: z.string().min(32, {
+            error: 'at least 32 characters (the INTERNAL_API_TOKEN of tailor-api-generator)',
+        }),
     })
     .refine(value => !(value.ACCESS_MODE === 'open' && value.NODE_ENV === 'production'), {
         error: 'ACCESS_MODE=open is for local stands and tests only, never in production',

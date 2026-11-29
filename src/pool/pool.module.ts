@@ -3,6 +3,7 @@ import { AgendaController } from './agenda.controller.js'
 import { AgendaService } from './agenda.service.js'
 import { PoolController } from './pool.controller.js'
 import { PoolService } from './pool.service.js'
+import { RebuildService } from './rebuild.service.js'
 
 /** The pool screens: tailor-api-tracker, tailor-api-generator and the sources' waiting links behind one entry. */
 @Module({
@@ -14,6 +15,7 @@ import { PoolService } from './pool.service.js'
     providers: [
         AgendaService,
         PoolService,
+        RebuildService,
     ],
 })
 export class PoolModule {}
