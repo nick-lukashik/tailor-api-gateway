@@ -1,9 +1,21 @@
-import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { pino, stdSerializers } from 'pino'
 import { describe, expect, it } from 'vitest'
 import { safeErrorMessage, serializeError } from './safe-error.js'
 
 const SECRET = 'anna@example.com'
+
+/** The shape of a query error of an ORM: the SQL, its parameters, and both in the message. */
+class DrizzleQueryError extends Error {
+    constructor(
+        readonly query: string,
+        readonly params: unknown[],
+        cause?: Error,
+    ) {
+        super(`Failed query: ${query}\nparams: ${params}`, {
+            cause,
+        })
+    }
+}
 
 const postgresError = (message: string, fields: Record<string, unknown> = {}) =>
     Object.assign(new Error(message), {

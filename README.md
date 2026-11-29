@@ -1,149 +1,98 @@
-# nest-starter
+# tailor-api-gateway
 
-The template of a new NestJS API on this platform: HTTP, configuration, JSON logs, health, metrics, PostgreSQL + Drizzle, Zod validation, OpenAPI, graceful shutdown, tests on Testcontainers, Dockerfile, CI. A sample `notes` module shows the layout of a feature; replace it.
+The single entry of `tailor-web` into Tailor (decision D-138 names it). It checks the person as every Tailor service does, passes requests to the service that owns the data and joins their answers for a screen; it owns nothing and holds no business rule. One OpenAPI document for the web: `/openapi.json`.
 
-Redis, RabbitMQ (events through outbox/inbox) and pg-boss (jobs) are not here. A service that needs one copies it from [`nest-example`](https://github.com/nick-lukashik/nest-example), the full reference where every capability runs and is tested together. "Add a capability" below lists the steps. The shared code in `src/common/` is identical in both repos, so a capability is a folder plus its wiring.
-
-## What is inside
-
-| Component                        | Version       | Why this one                                                                              |
-| -------------------------------- | ------------- | ----------------------------------------------------------------------------------------- |
-| Node.js / pnpm                   | 26.13 / 12.16 | `.node-version`, `packageManager`                                                         |
-| NestJS (express)                 | 12.3          | ESM; built-in `StandardSchemaValidationPipe` and `useSecurityHeaders()` (replaces helmet) |
-| TypeScript                       | 7.0           | native `tsc` for build and typecheck; no Nest CLI, SWC only in tests                      |
-| Zod                              | 4.6           | one schema for validation and OpenAPI; no class-validator or nestjs-zod                   |
-| @nestjs/swagger                  | 12.0.5        | understands Standard JSON Schema from Zod                                                 |
-| Drizzle ORM / drizzle-kit        | 0.45 / 0.31   | SQL migrations, typed queries; driver `pg` 8.23                                           |
-| PostgreSQL                       | 18.6          | `uuidv7()` built in                                                                       |
-| pino / nestjs-pino               | 10.4 / 5.3    | JSON logs with `requestId`                                                                |
-| @prometheus-io/client            | 0.16          | prom-client, moved to the Prometheus organization                                         |
-| @nestjs/terminus, @nestjs/config | 12.1, 12.0    | official Nest modules                                                                     |
-| Vitest / Testcontainers          | 5.0 / 12.2    |                                                                                           |
-| Biome                            | 2.6           | linter and formatter                                                                      |
-
-Versions are pinned exactly. [Renovate](https://docs.renovatebot.com/) (`renovate.json`, the same policy in every repo) opens update PRs on Monday early morning (`Asia/Tbilisi`): one PR for all non-major updates, one per major, weekly lockfile maintenance. Releases younger than 3 days are skipped.
+Behind it: `tailor-api-profile` (the profile, the master CV), `tailor-api-sources` (intakes and raw items), `tailor-api-parser` (parses), `tailor-api-catalog` (the base of vacancies), `tailor-api-tracker` (the person's pool and applications), `tailor-api-generator` (matches). Built from [`nest-starter`](https://github.com/nick-lukashik/nest-starter) (`.template-version`) without the database.
 
 ## Getting started
 
 ```sh
 pnpm install
-pnpm infra:up        # Postgres :5432 (app/app)
-pnpm env:local       # .env from .env.example
-pnpm db:migrate      # build + Drizzle migrations
-pnpm dev             # http://localhost:4000, metrics http://localhost:9464/metrics
+pnpm env:local       # .env from .env.example: port 4001, the services on 4000, 4002–4006
+pnpm dev
+pnpm verify          # lint + typecheck + build + test; no Docker: the services are stand-ins
 ```
 
-The rest:
+## Environment
 
-```sh
-pnpm verify          # lint + typecheck + build + test (Testcontainers need Docker)
-pnpm test:unit       # no Docker
-pnpm test:int        # Postgres in Testcontainers
-pnpm start           # node dist/main.js after pnpm build
-pnpm infra:down      # stop; pnpm infra:reset stops and deletes the data
-```
-
-Swagger UI: `/docs` (except with `NODE_ENV=production`), document: `/openapi.json`.
+| Variable                                                                                                | Default                             | What                                                                                         |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| `PROFILE_URL`, `SOURCES_URL`, `PARSER_URL`, `CATALOG_URL`, `TRACKER_URL`, `GENERATOR_URL`               | `http://tailor-api-<name>.prod.svc` | the services behind                                                                          |
+| `SOURCES_TOKEN`                                                                                         | none (secret)                       | the `INTERNAL_API_TOKEN` of tailor-api-sources: the raw text of a vacancy of the shared base |
+| `ACCESS_MODE`, `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE`                                          | `token`, the platform's             | as in tailor-api-profile; in the open mode every service behind must be open too             |
+| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS` | as in nest-starter                  | `PORT` 4001 locally                                                                          |
 
 ## API
 
-Prefix `/api`, version in the URI. The `x-request-id` header is accepted (if well-formed) or generated, and returned; `x-app-version` is `APP_VERSION`. CORS is off: browsers reach the API only through the web app's server.
+Every route but `GET /me` needs the `tailor` role (checked here, 401 / 403, and again by each service). The caller's `Authorization` header and `x-request-id` go to the service as they came; the service's error comes back with its status, code, message, details (each `path`, `message` and the machine-readable `code`: `invalid_type`, `too_big`, `unrecognized_keys`, `duplicate_id`, `unknown_employment`, …), extra fields (`currentVersion`) and `retry-after`. A 5xx other than 503/504, or a service that does not answer, is a 503 that names the service.
 
-| Method and path                         | Response                                                      |
-| --------------------------------------- | ------------------------------------------------------------- |
-| `GET /api/v1/notes?limit=20&cursor=…`   | `{ items: Note[], nextCursor: string \| null }`, newest first |
-| `GET /api/v1/notes/:id`                 | `Note` or 404                                                 |
-| `POST /api/v1/notes` `{ title, body }`  | 201 `Note`                                                    |
-| `GET /health/live`, `GET /health/ready` | ready: 503 without Postgres                                   |
-| `GET /openapi.json`, `GET /docs`        | OpenAPI from the Zod schemas                                  |
+| Method and path                                                                                                                      | Goes to                             | What                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/me`                                                                                                                     | here                                | `{ userId, allowed }`                                                                                                                                                                                                                                                                             |
+| `GET, PUT /api/v1/profile`, `GET /profile/versions`, `/profile/versions/:version`, `/profile/schema`, `/profile/cv.pdf`              | profile                             | everything tailor-api-profile exposes, under the same paths; bodies are not read here; the PDF is streamed with its file name                                                                                                                                                                     |
+| `POST /api/v1/vacancies/intake` `{ items: [{ url?, text? }] }`                                                                       | sources, then parser and catalog    | 201 `IntakeProgress`: the run and the stage of each item                                                                                                                                                                                                                                          |
+| `POST /api/v1/vacancies/intake/import` `{ file }`                                                                                    | sources                             | the same for a JSON file of the old format, with `skipped` (also kept on the run)                                                                                                                                                                                                                 |
+| `GET /api/v1/vacancies/intake`                                                                                                       | sources                             | the caller's intakes                                                                                                                                                                                                                                                                              |
+| `GET /api/v1/vacancies/intake/:runId`                                                                                                | sources + parser + catalog          | the stage of each item (poll it)                                                                                                                                                                                                                                                                  |
+| `GET /api/v1/vacancies/intake/items/:rawId`                                                                                          | the three                           | one item                                                                                                                                                                                                                                                                                          |
+| `POST /api/v1/vacancies/intake/items/:rawId/text` `{ text }`                                                                         | sources                             | attach the text of an item that needs one                                                                                                                                                                                                                                                         |
+| `POST /api/v1/vacancies/intake/items/:rawId/retry`                                                                                   | sources or parser                   | `needs_text`: read the link again; `failed`: parse again; else 409                                                                                                                                                                                                                                |
+| `GET /api/v1/vacancies` (filters as the catalog's), `GET /vacancies/facets` (the same filters)                                       | catalog                             | the list with filters, paging and `total`; facets of kind, role, primary technology, tags, remote, location and `aiRequirements`, each counted among what the other filters select                                                                                                                |
+| `GET /api/v1/vacancies/:id`                                                                                                          | catalog + sources + parser          | `VacancyView`: the catalog's card plus `raw` (the text it was parsed from, `newer` when sources has a later revision) and `parseReport`; a part whose service cannot be asked is null and named in `unavailable`                                                                                  |
+| `GET /api/v1/vacancies/:id/versions/:version`, `POST .../close`, `POST .../reopen`                                                   | catalog                             |                                                                                                                                                                                                                                                                                                   |
+| `POST /api/v1/vacancies/:id/reparse`                                                                                                 | catalog, then parser                | 202 the new parse of the vacancy's newest text, with a new model call; 409 while one is under way                                                                                                                                                                                                 |
+| `GET /api/v1/pool` (filters `status`, `group`, `fit`, `waiting`, `sameAs`, `q`, `sort`)                                              | tracker, then generator             | the caller's pool with paging and `total`, each row with its newest CV version (`cv`: id, version, status, pages, title, times; one generator call per page; `unavailable` names the generator when it could not be asked)                                                                        |
+| `POST /api/v1/pool` `{ vacancyId, … }`, `PATCH /api/v1/pool/:id` `{ baseRevision?, status?, group?, priority?, notes?, cvVariant? }` | tracker                             | add a vacancy of the base (409 with `applicationId` when it is there), change an application                                                                                                                                                                                                      |
+| `GET /api/v1/pool/applied-before?company=` or `?vacancyId=`                                                                          | tracker                             | the caller's applications to that company at or past `applied`                                                                                                                                                                                                                                    |
+| `GET /api/v1/pool/:id`                                                                                                               | tracker + generator                 | `ApplicationView`: the application, its history, earlier applications to the company, the latest match, the newest ready CV (`cv`) and the version under way (`cvUnderWay`) that succeeded and one under way; `unavailable: [generator]` when it cannot be asked                                  |
+| `POST /api/v1/pool/:id/match` `{ force? }`                                                                                           | tracker, then generator             | 202 a match of the application's vacancy with the current profile; 409 while the application has no vacancy                                                                                                                                                                                       |
+| `POST /api/v1/pool/:id/cv` `{ matchId? }`                                                                                            | tracker, then generator             | 202 a new CV version of the application from its vacancy's newest finished match and the current profile; 409 while the application has no vacancy, or with `reason: match_missing` while the vacancy has no finished match                                                                       |
+| `GET /api/v1/pool/:id/cv`, `GET /api/v1/pool/:id/cvs`, `GET /api/v1/pool/:id/cvs/:cvId`                                              | generator                           | the newest ready CV (404 when none), every version newest first with what it was made from, one version (404 when it is another application's)                                                                                                                                                    |
+| `GET /api/v1/pool/:id/cvs/:cvId/preview.png`                                                                                         | generator                           | page 1 of a ready version as a PNG about 1200 px wide, made once and kept (D-154)                                                                                                                                                                                                                 |
+| `GET /api/v1/pool/:id/cvs/:cvId/text`                                                                                                | generator                           | a ready version as plain text in print order (compare versions, read on a phone); 404 for another application's version                                                                                                                                                                           |
+| `GET /api/v1/pool/:id/cvs/:cvId/file`                                                                                                | generator                           | the PDF of a ready version as a download, passed on as a stream. The public link for employers (`file.publicUrl`, `cv.<domain>/<application id>/<file name>`) is served by tailor-api-generator itself, not here                                                                                  |
+| `POST /api/v1/pool/:id/pack`, `GET /api/v1/pool/:id/pack`, `GET /api/v1/pool/:id/packs`                                              | tracker, then generator; generator  | make a new pack version (409 while the application has no vacancy); the newest ready pack with the person's edits; every version                                                                                                                                                                  |
+| `PATCH /api/v1/pool/:id/packs/:packId` `{ kind, key?, text }`                                                                        | generator                           | the person's own text (`coverLetter`, `emailSubject`, `emailBody`, `telegram`, `linkedin`) or form answer (`kind: answer`, `key`); an empty text goes back; 404 for another application's pack                                                                                                    |
+| `GET /api/v1/pool/:id/packs/:packId/cover-letter.pdf`                                                                                | generator                           | the cover letter as it stands as a one-page PDF for an upload field (D-154)                                                                                                                                                                                                                       |
+| `POST /api/v1/pool/:id/packs/:packId/answers/:key/keep` `{ questionClass? }`                                                         | generator, then profile             | keeps the form answer (as edited, else as made) in the profile's answers bank: replaces the bank answer it came from, else adds it under its kind (400 when Tailor did not recognise the kind and none is given, 409 for an empty answer)                                                         |
+| `POST /api/v1/pool/import` `{ source?, exportedAt?, rows, intake? }`                                                                 | sources, then tracker               | the owner's queue sheet: links to intake (runs of 200; with `intake: new`, only rows the pool has no raw item for), every row into the pool; budget 30 s                                                                                                                                          |
+| `GET /api/v1/pool/today?day=&limit=`                                                                                                 | tracker, then generator and sources | the day: what to apply to in the triage order within each group's daily limit (each with its newest CV), "no answer?" (a list; nothing changes the status), interviews today and tomorrow, open tasks, `needsText` (how many links wait for a text); `unavailable` names the generator or sources |
+| `GET /api/v1/pool/needs-text`                                                                                                        | sources, then tracker               | the caller's links in `needs_text` (the old sheet «Скинуть описание»), each with the application waiting for it, the pool's first in the triage order                                                                                                                                             |
+| `GET /api/v1/pool/funnel?from=&to=`                                                                                                  | tracker                             | the weekly funnel (applications, HR screens, tech, tech passed, offers) with conversions against the goals; recorded figures where the sheet had them, else Tailor's count                                                                                                                        |
+| `GET /api/v1/pool/settings`, `PATCH /api/v1/pool/settings`                                                                           | tracker                             | zone, "no answer?" days, goals, daily limits                                                                                                                                                                                                                                                      |
+| `POST /api/v1/pool/:id/interviews`, `GET /api/v1/pool/interviews?from=&to=`, `PATCH /api/v1/pool/interviews/:interviewId`            | tracker                             | interviews of an application (it moves on to their stage or result) and by day                                                                                                                                                                                                                    |
+| `GET /api/v1/pool/tasks`, `POST /api/v1/pool/tasks`, `PATCH /api/v1/pool/tasks/:taskId`                                              | tracker                             | tasks from mail: of an application or on their own                                                                                                                                                                                                                                                |
+| `POST /api/v1/pool/:id/follow-up` `{ note? }`                                                                                        | tracker                             | the person followed up: "no answer?" counts from now                                                                                                                                                                                                                                              |
+| `POST /api/v1/pool/import/sheets` `{ timeZone?, year?, funnel?, interviews?, tasks? }`                                               | tracker                             | the sheets «Воронка», «Собеседования», «Почта: тесты и интервью»; budget 30 s                                                                                                                                                                                                                     |
+| `GET /health/live`, `GET /health/ready`                                                                                              |                                     | ready reports the six services, none required                                                                                                                                                                                                                                                     |
 
-Error body: `{ code, message, details?: { path, message }[], requestId }` with `code` one of `VALIDATION_FAILED` (400), `NOT_FOUND` (404), `PAYLOAD_TOO_LARGE` (413, body over 1 MiB), `RATE_LIMITED` (429), `INTERNAL` (500), `UNAVAILABLE` (503: Postgres over a time budget or down, retry later), `TIMEOUT` (504: the request exceeded 10 s; a write may still have been applied).
-
-## Start a service from this template
-
-1. Create the repo from the template (GitHub "Use this template"); its CI publishes images, the template's own does not.
-2. Rename: `name` in `package.json`, `SERVICE_NAME` in `src/config/config.ts`, `name:` in `compose.yaml`, the title label in `Dockerfile`.
-3. Replace `src/notes/` with the service's modules (layout below), its table in `src/db/schema.ts` and its tests. Move `drizzle/` to the Trash and run `pnpm db:generate --name init`.
-4. Add the capabilities the service uses (next section), and only those.
-5. gitops: `apps/<svc>/prod/` with `components/service` and `components/api`, the ConfigMap, the SealedSecret with `DATABASE_URL` (gitops `apps/README.md`).
-
-## Add a capability
-
-Each one is a copy from `nest-example`, wired in `app.module.ts`. Pick by need ("Which mechanism" in its README): a job for this service's own background work, an event to tell other services, a consumer to react to theirs. Do not add one "for later".
-
-| Capability                                  | Copy from nest-example                                                                                                                                                                                                       | Also                                                                                                                                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Redis (cache, rate limit)                   | `src/common/redis/`, `RedisModule` and `ThrottlerModule` in `app.module.ts`, `.claude/rules/redis.md`                                                                                                                        | `@redis/client`, `@nestjs/throttler`; `REDIS_URL` (`redisEnvSchema`); the `redis` service in `compose.yaml`; `RedisContainer` in `test/global-setup.ts`; `services: postgres,redis` in CI                      |
-| Jobs (pg-boss)                              | `src/common/jobs/`, `JobsModule` in `app.module.ts`, the pg-boss part of `src/db/migrations.ts`, `src/notes/note-stats.job.ts` as the model, `.claude/rules/pg-boss.md`                                                      | `pg-boss`; nothing else: it runs in Postgres                                                                                                                                                                   |
-| Events (RabbitMQ: outbox, inbox, consumers) | `src/common/messaging/`, `src/messaging/replay-dlq.ts`, `MessagingModule` in `app.module.ts`, `outbox`/`inbox` in `src/db/schema.ts`, `src/notes/notes.events.ts` and `src/activity/` as models, `.claude/rules/rabbitmq.md` | `amqplib`; `RABBITMQ_URL` (`rabbitEnvSchema`); the `rabbitmq` service in `compose.yaml`; `RabbitMQContainer` in `test/global-setup.ts`; `services: postgres,rabbitmq` in CI; the `messaging:replay-dlq` script |
-
-Copy the tests of the capability too (`test/*.int.test.ts` of nest-example: `redis-degradation`, `messaging`, `broker-outage` and the helpers in `test/containers.ts`). The degradation metrics they export already have alerts in gitops (`platform/monitoring/rules/services.yaml`). A new secret goes to the service's SealedSecret.
+Stages of an intake item: `queued` → `fetched` or `needs_text` → `parsed` or `failed` → `in_catalog` or `duplicate`. A parse of an older revision does not count. `unavailable` in a progress answer names the parser or the catalog when they could not be asked.
 
 ## Time budgets
 
-A dependency that hangs fails the request fast instead of filling the pool (service contract, "Time budgets"):
-
-| Budget                               | Value                      | Where                                                                                               | When exceeded                                                                                           |
-| ------------------------------------ | -------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Whole request                        | 10 s                       | `RequestTimeoutInterceptor` (`src/common/http/request-timeout.ts`)                                  | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                                     |
-| SQL statement                        | 5 s                        | `statement_timeout`, a startup parameter of every pool connection (`DATABASE_TIMEOUTS`)             | 503 `UNAVAILABLE`                                                                                       |
-| Waiting for a lock                   | 2 s                        | `lock_timeout` (row and table locks, e.g. a migration's `ALTER TABLE`)                              | 503 `UNAVAILABLE`                                                                                       |
-| Transaction idle without a statement | 10 s                       | `idle_in_transaction_session_timeout`: the server ends a leaked transaction                         | the connection is closed and replaced                                                                   |
-| Waiting for a pool connection        | 2 s                        | `connectionTimeoutMillis`; the pool is bounded by `DATABASE_POOL_MAX` (10)                          | 503 `UNAVAILABLE` ("Database is busy")                                                                  |
-| Request body                         | 1 MiB                      | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked             | 413 `PAYLOAD_TOO_LARGE`                                                                                 |
-| Migration waiting for a lock         | 1 s per run, up to 10 runs | `lock_timeout` of the migration connection (`MIGRATION_LOCKS` in `src/common/database/database.ts`) | the run is rolled back and repeated after 1–10 s; after about 1 min the Job fails and the rollout stops |
-
-503s from Postgres are logged with the reason only (never the SQL) and counted in `http_server_database_failures_total{reason}`; `db_pool_connections{state=total|idle|waiting}` shows the pool. Postgres also has a 6 s client reply deadline: a connection whose server never replies is closed and removed from the pool. Readiness (`/health/ready`) requires Postgres; a capability added later registers its own check, degradable ones with `required: false`.
-
-## Migrations
-
-`node dist/db/migrate.js` runs in the migrate Job before the new pods, while the old pods keep serving. So:
-
-- **Compatible with the running code.** The old version runs during the Job, during the rollout and after a rollback. Add first (a column, a table, an index), switch the code in the next release, remove the old in the release after that. Never rename or drop in the same release that stops using it.
-- **Forward only.** There are no down migrations; a rollback in gitops brings back the old image, which works with the new schema because of the rule above.
-- **Short locks.** A DDL statement waiting for a lock holds up every later query on that table. The migration connection waits at most 1 s, below the app's 2 s, so the app's queries get through; the run (one transaction for every pending migration) is then rolled back and repeated, up to 10 times (`MIGRATION_LOCKS`, each retry logged). Once a statement holds its lock, it holds it until the end: a rewrite of a big table or an index on it is planned on its own, not mixed into a feature migration.
-- **Data in batches.** Backfilling existing rows is a job, in batches, not an `UPDATE` of the whole table in the migration.
+| Budget                       | Value                        | Where                                                                                    | When exceeded                                                                         |
+| ---------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Whole request                | 10 s; 68 s for `cv.pdf`      | `RequestTimeoutInterceptor` via `RouteBudgetInterceptor` (`src/request-budget.ts`)       | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                   |
+| One call of a service behind | 8 s (66 s for the master CV) | `UPSTREAM_TIMEOUT_MS`, `MASTER_CV_UPSTREAM_TIMEOUT_MS` (`src/upstream/`, `src/profile/`) | 503 `UNAVAILABLE` naming the service; `gateway_upstream_calls_total{service,outcome}` |
+| Request body                 | 1 MiB                        | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked  | 413 `PAYLOAD_TOO_LARGE`                                                               |
 
 ## Docker
 
-```sh
-docker build --build-arg APP_VERSION=$(git rev-parse HEAD) -t nest-starter .
-pnpm infra:up
-# as in Kubernetes: read-only root filesystem, no capabilities, uid 10001
-docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  --user 10001:10001 --network nest-starter_default -p 4000:3000 -p 9464:9464 \
-  -e DATABASE_URL=postgres://app:app@postgres:5432/app nest-starter
-# migrations from the same image
-docker run --rm --read-only --tmpfs /tmp --user 10001:10001 --network nest-starter_default \
-  -e DATABASE_URL=postgres://app:app@postgres:5432/app nest-starter node dist/db/migrate.js
-```
-
-- Base `node:26.13.1-trixie-slim`. Stages: `deps` (pnpm from `packageManager`) → `build` (`dist/`) and `prod-deps` (`node_modules` without dev dependencies) → `runtime`.
-- `APP_VERSION` is the only build arg: nothing environment-specific is baked in, so one image runs on stage and prod.
-- App files are owned by root, the app runs as uid `10001` and writes nothing: a read-only root filesystem works, only `/tmp` is writable.
-- `PORT` is 3000 in the image (the local default without it is 4000), metrics on `METRICS_PORT` 9464. `HEALTHCHECK` polls `/health/ready` for `docker run`; Kubernetes ignores it and uses its probes.
-- `node dist/main.js` is PID 1. On `SIGTERM`: readiness answers 503 for `SHUTDOWN_DELAY_MS` (0 by default; the pod's `preStop` sleep drains the load balancer), then HTTP and the pool close. A hard deadline in `main.ts` exits with an error after 25 s, before Kubernetes kills the pod at 30 s.
-- Behind an ingress set `TRUST_PROXY_HOPS=1`, or client IPs are the proxy's.
+As in `nest-starter`, without a database or a migration Job: `docker build --secret id=npmrc,src=$HOME/.npmrc --build-arg APP_VERSION=$(git rev-parse HEAD) -t tailor-api-gateway .`; uid `10001`, read-only root filesystem, `PORT` 3000 in the image, metrics on 9464.
 
 ## CI
 
-`.github/workflows/ci.yml` calls the org reusable workflows from `nick-lukashik/.github` by the moving major tag `@v1`, never `@master`:
-
-- job `ci`: `build.yml@v1` with `kind: api` and `services: postgres`. It starts a Postgres service container, exports it as `TEST_DATABASE_URL`, runs `pnpm verify` and builds the image with `APP_VERSION=<full SHA>`; on `master` it pushes the image to GHCR and outputs its digest. A change to docs only (`docs/`, `.claude/`, `*.md` at the root) skips all of it. The required check is `ci / verify`. `publish` is off while the repository is a template.
-- job `deploy`: on `master`, when an image was pushed: `deploy-pr.yml@v1` opens the gitops PR with the new digest. Secrets are passed explicitly, never `secrets: inherit`.
-
-`test/global-setup.ts` uses `TEST_DATABASE_URL` when it is set, else starts Postgres in Testcontainers. Plain `DATABASE_URL` is never used, because the tests truncate tables.
+`.github/workflows/ci.yml`: `build.yml@v1.1.0` with `kind: api`, no service containers, `github-packages: true`; `pnpm verify`, the image, then `deploy-pr.yml@v1` on `master`. The required check is `ci / verify`.
 
 ## Deploy
 
-The image follows the [service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md) (kind **api**); it is the source of truth for everything below.
+As every api of the platform ([service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md), kind **api**): `apps/tailor-api-gateway/prod` in gitops with `components/service`, `components/api` and `components/internal`: no route, only `tailor-web`'s server calls it. Two pods (`maxReplicas: 2`, D-128).
 
-- Image: `ghcr.io/nick-lukashik/<repo-name>`, tags `sha-<7 chars>` and the full SHA, deployed by digest only. The same image goes to stage and then to prod.
-- gitops: `apps/<svc>/prod/kustomization.yaml` includes `components/service` and `components/api`, sets the host, and has one `images:` entry `ghcr.io/nick-lukashik/<svc>` with a `digest`. The deploy PR changes only that digest.
-- Config through `envFrom`: non-secret values (`LOG_LEVEL`, `TRUST_PROXY_HOPS`, `DATABASE_POOL_MAX`, …) in the ConfigMap `<svc>-config`; `DATABASE_URL` in the SealedSecret `<svc>-secrets`. `PORT=3000` comes from gitops; `APP_VERSION` from the image. A bad or missing value stops the process at start.
-- Migrations: `components/api` runs `node dist/db/migrate.js` as an Argo CD `Sync`-hook Job in wave 0 with the same image, config and secrets: after `<svc>-secrets` (wave -1), before the Deployment (wave 1), so a failed migration stops the rollout. See "Migrations" for the rules a migration follows.
-- Probes on the `http` port: `/health/live` (the process answers) and `/health/ready` (503 without Postgres). Both return `x-app-version`, which the post-deploy smoke check waits for.
-- Metrics: Prometheus text on port `9464` (`METRICS_PORT`), path `/metrics`, scraped through the ServiceMonitor from `components/api`. Never on the public `http` port.
-- Callers: only Traefik and pods labelled `nick-lukashik.com/api-client: "true"` (NetworkPolicy from `components/api`).
+- Image: `build.yml@v1.1.0` with `github-packages: true` (`@nick-lukashik/auth`), `ghcr.io/nick-lukashik/tailor-api-gateway`, deployed by digest; the deploy PR updates the digest.
+- Callers listed in its folder (NetworkPolicy): `tailor-web`. It calls the six `tailor-api-*` services and `id-api` (JWKS): each of those lists it.
+- ConfigMap `tailor-api-gateway-config`: `LOG_LEVEL` and the six service URLs (`PROFILE_URL`, `SOURCES_URL`, `PARSER_URL`, `CATALOG_URL`, `TRACKER_URL`, `GENERATOR_URL`, `http://tailor-api-<name>.prod.svc`). Everything else has its production value as the default; `ACCESS_MODE` stays `token`.
+- SealedSecret `tailor-api-gateway-secrets`: `SOURCES_TOKEN` (the `INTERNAL_API_TOKEN` of tailor-api-sources). Sealed by the owner with `scripts/seal-tailor-v1.sh` of infra.
+- Data: none: no database (the migrate Job runs `dist/db/migrate.js`, which only says so) and no RabbitMQ.
+- The migrate Job of `components/api` runs `node dist/db/migrate.js`: a no-op, there is no database.
 
 Conventions for agents and people: `AGENTS.md`; library rules: `.claude/rules/`.

@@ -62,38 +62,6 @@ describe('renderError', () => {
         })
     })
 
-    it('answers 503 UNAVAILABLE when Postgres is over a budget or gone, without the SQL', () => {
-        const wrapped = (code: string, message: string) =>
-            Object.assign(new Error('Failed query: update notes set title = $1\nparams: secret'), {
-                cause: Object.assign(new Error(message), {
-                    code,
-                }),
-            })
-        expect(renderError(wrapped('55P03', 'canceling statement due to lock timeout'))).toEqual({
-            status: 503,
-            code: 'UNAVAILABLE',
-            message: 'Database lock wait timed out, retry later',
-        })
-        expect(renderError(wrapped('57014', 'canceling statement due to statement timeout'))).toMatchObject({
-            status: 503,
-            message: 'Database query timed out, retry later',
-        })
-        expect(renderError(new Error('timeout exceeded when trying to connect'))).toMatchObject({
-            status: 503,
-            message: 'Database is busy, retry later',
-        })
-        expect(
-            renderError(
-                Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
-                    code: 'ECONNREFUSED',
-                }),
-            ),
-        ).toMatchObject({
-            status: 503,
-            message: 'Database unavailable, retry later',
-        })
-    })
-
     it('keeps 504 TIMEOUT of the request budget', () => {
         expect(renderError(new AppError('TIMEOUT', 'Request timed out'))).toEqual({
             status: 504,
@@ -108,6 +76,49 @@ describe('renderError', () => {
             status: 500,
             code: 'INTERNAL',
             message: 'Internal server error',
+        })
+    })
+})
+
+describe('renderError: what an AppError adds', () => {
+    it('adds extra fields next to the contract ones, never over them', () => {
+        const error = new AppError('CONFLICT', 'The profile is at version 5, not 4', undefined, {
+            extra: {
+                currentVersion: 5,
+                code: 'OTHER',
+            },
+        })
+        expect(renderError(error)).toEqual({
+            status: 409,
+            code: 'CONFLICT',
+            message: 'The profile is at version 5, not 4',
+            currentVersion: 5,
+        })
+    })
+
+    it('carries the seconds of retry-after', () => {
+        const error = new AppError('UNAVAILABLE', 'Busy', undefined, {
+            retryAfterSec: 5,
+        })
+        expect(renderError(error)).toEqual({
+            status: 503,
+            code: 'UNAVAILABLE',
+            message: 'Busy',
+            retryAfterSec: 5,
+        })
+    })
+
+    it('maps 401, 403 and 503 of a guard to their codes', () => {
+        expect(renderError(new HttpException('Access token required', 401))).toMatchObject({
+            code: 'UNAUTHORIZED',
+        })
+        expect(renderError(new HttpException('Missing permission', 403))).toMatchObject({
+            code: 'FORBIDDEN',
+        })
+        expect(renderError(new HttpException('Identity keys unavailable, retry later', 503))).toEqual({
+            status: 503,
+            code: 'UNAVAILABLE',
+            message: 'Identity keys unavailable, retry later',
         })
     })
 })
