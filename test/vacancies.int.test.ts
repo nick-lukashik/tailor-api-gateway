@@ -377,7 +377,7 @@ describe('adding vacancies and watching them go', () => {
         expect(busy.body.message).toContain('being read')
     })
 
-    it('lists the runs, and the import goes to sources as it came', async () => {
+    it('lists the runs', async () => {
         t.sources.on('GET', '/runs', {
             body: {
                 items: [
@@ -385,24 +385,8 @@ describe('adding vacancies and watching them go', () => {
                 ],
             },
         })
-        t.sources.on('POST', '/intake/import', {
-            status: 201,
-            body: {
-                ...run([]),
-                skipped: 2,
-            },
-        })
         const person = await t.as()
         expect((await person.get('/api/v1/vacancies/intake')).body.items).toHaveLength(1)
-        const imported = await person.post('/api/v1/vacancies/intake/import').send({
-            file: [
-                {
-                    note: 'x',
-                },
-            ],
-        })
-        expect(imported.status).toBe(201)
-        expect(imported.body.skipped).toBe(2)
     })
 })
 

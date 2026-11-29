@@ -27,11 +27,6 @@ export class IntakeService {
         return {
             run: run.run,
             items,
-            ...(run.skipped === undefined
-                ? {}
-                : {
-                      skipped: run.skipped,
-                  }),
             unavailable,
         }
     }

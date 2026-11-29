@@ -3,12 +3,7 @@ import { cvSchema, cvSummarySchema } from '../contracts/generator/cvs.schemas.js
 import { matchSchema } from '../contracts/generator/matches.schemas.js'
 import { rawItemSchema } from '../contracts/sources.schemas.js'
 import { todaySchema } from '../contracts/tracker/agenda.schemas.js'
-import {
-    applicationDetailSchema,
-    applicationListSchema,
-    applicationSchema,
-    queueImportResultSchema,
-} from '../contracts/tracker/pool.schemas.js'
+import { applicationDetailSchema, applicationListSchema, applicationSchema } from '../contracts/tracker/pool.schemas.js'
 
 /** One application as its screen needs it: the tracker's application with its history, and the latest match. */
 export const applicationViewSchema = applicationDetailSchema
@@ -68,79 +63,6 @@ export const runMatchSchema = z
     })
 export type RunMatch = z.output<typeof runMatchSchema>
 
-const cell = z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-])
-
-/** The owner's queue sheet («Очередь») as a JSON file: one row per vacancy, a link where there is one. */
-export const queueFileSchema = z
-    .looseObject({
-        source: z.string().max(200).optional(),
-        exportedAt: z.string().max(40).optional(),
-        rows: z
-            .array(
-                z.looseObject({
-                    number: z.int().min(1),
-                    group: z.string().nullable().optional(),
-                    priority: z
-                        .union([
-                            z.int(),
-                            z.string(),
-                            z.null(),
-                        ])
-                        .optional(),
-                    vacancy: z.string().max(2_000).nullable().optional(),
-                    url: z.string().max(4_000).nullable().optional(),
-                    cv: cell.optional(),
-                    notes: z.string().max(20_000).nullable().optional(),
-                    check: cell.optional(),
-                    status: z.string().max(200).nullable().optional(),
-                    baseCv: cell.optional(),
-                    missing: cell.optional(),
-                    textNeeded: cell.optional(),
-                }),
-            )
-            .min(1)
-            .max(1_000),
-        /** `new` (default): only links of rows the pool has no raw item or vacancy for go to intake; `all`: every link. */
-        intake: z
-            .enum([
-                'new',
-                'all',
-            ])
-            .default('new'),
-    })
-    .meta({
-        id: 'QueueFile',
-    })
-export type QueueFile = z.output<typeof queueFileSchema>
-
-export const queueImportViewSchema = z
-    .object({
-        intake: z.object({
-            /** The intakes of tailor-api-sources the links went to (at most 200 links each). */
-            runIds: z.array(z.uuid()),
-            /** Links sent to intake now. */
-            sent: z.int(),
-            /** Rows whose link the pool already had: not sent again. */
-            kept: z.int(),
-            /** Links intake refused (not a link it can read): the row is in the pool without a vacancy. */
-            refused: z.array(
-                z.object({
-                    number: z.int(),
-                    reason: z.string(),
-                }),
-            ),
-        }),
-        pool: queueImportResultSchema,
-    })
-    .meta({
-        id: 'QueueImportView',
-    })
-
 /** The pool as a list shows it: the tracker's applications, each with its newest CV version. */
 export const poolListSchema = applicationListSchema
     .extend({
@@ -194,7 +116,7 @@ export const needsTextSchema = z
         items: z.array(
             z.object({
                 raw: rawItemSchema,
-                /** The application of the pool waiting for this link, if any (an imported row). */
+                /** The application of the pool waiting for this link, if any. */
                 application: applicationSchema.nullable(),
             }),
         ),

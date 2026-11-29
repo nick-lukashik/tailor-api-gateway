@@ -1,5 +1,18 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common'
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
+import {
+    Body,
+    Controller,
+    Delete,
+    Get,
+    HttpCode,
+    HttpStatus,
+    Param,
+    ParseUUIDPipe,
+    Patch,
+    Post,
+    Put,
+    Query,
+} from '@nestjs/common'
+import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { TailorAccess } from '../access/access.guard.js'
 import { notFound } from '../common/http/app-error.js'
 import { ApiErrors } from '../common/openapi/openapi.js'
@@ -8,12 +21,13 @@ import {
     createTaskSchema,
     followUpSchema,
     funnelQuerySchema,
+    funnelRecordListSchema,
+    funnelRecordSchema,
     funnelSchema,
     interviewListQuerySchema,
     interviewListSchema,
+    putFunnelRecordSchema,
     settingsSchema,
-    sheetsImportResultSchema,
-    sheetsImportSchema,
     taskListQuerySchema,
     taskListSchema,
     todayQuerySchema,
@@ -23,7 +37,6 @@ import {
 } from '../contracts/tracker/agenda.schemas.js'
 import { applicationSchema } from '../contracts/tracker/pool.schemas.js'
 import { interviewSchema, taskSchema } from '../contracts/tracker/records.schemas.js'
-import { RequestBudget } from '../request-budget.js'
 import { Bearer } from '../upstream/bearer.js'
 import { documented } from '../upstream/documented.js'
 import { UpstreamClient } from '../upstream/upstream.client.js'
@@ -50,8 +63,9 @@ const queryOf = (query: unknown): Record<string, string> =>
 
 /**
  * What the owner's spreadsheet did besides the queue, from tailor-api-tracker:
- * the day, the funnel, interviews, tasks from mail, follow-ups, settings, the
- * sheets' import; and the links waiting for a text, from tailor-api-sources.
+ * the day, the funnel and the figures recorded by hand, interviews, tasks from
+ * mail, follow-ups, settings; and the links waiting for a text, from
+ * tailor-api-sources.
  * Registered before the pool's `:id` routes.
  */
 @ApiTags('pool')
@@ -102,7 +116,7 @@ export class AgendaController {
     @ApiOperation({
         summary: 'The weekly funnel with conversions against the goals',
         description:
-            'Monday to Sunday in the person’s zone: applications, HR screens, tech interviews, tech passed, offers. A week takes the figure recorded by hand where the cell was filled, else what Tailor counted.',
+            'Monday to Sunday in the person’s zone: applications, HR screens, tech interviews, tech passed, offers. A week takes the figure recorded by hand (`PUT /pool/funnel/records`) where one was recorded, else what Tailor counted.',
     })
     @ApiOkResponse({
         standardSchema: funnelSchema,
@@ -120,6 +134,70 @@ export class AgendaController {
             query: queryOf(query),
             authorization,
         })
+    }
+
+    @Get('funnel/records')
+    @ApiOperation({
+        summary: 'The funnel figures the person recorded by hand, by their first day',
+    })
+    @ApiOkResponse({
+        standardSchema: funnelRecordListSchema,
+    })
+    @ApiErrors(401, 403)
+    records(@Bearer() authorization: string | undefined) {
+        return this.upstream.json('tracker', {
+            path: '/funnel/records',
+            authorization,
+        })
+    }
+
+    @Put('funnel/records')
+    @ApiOperation({
+        summary: 'Record funnel figures by hand for a week or a longer period',
+        description:
+            'One record per range (`from`, `to`): a second put of the same range replaces it. A week takes a recorded figure over the counted one; a record longer than a week is shown apart.',
+    })
+    @ApiOkResponse({
+        standardSchema: funnelRecordSchema,
+    })
+    @ApiErrors(400, 401, 403)
+    putRecord(
+        @Bearer() authorization: string | undefined,
+        @Body({
+            schema: documented(putFunnelRecordSchema),
+        })
+        body: unknown,
+    ) {
+        return this.upstream.json('tracker', {
+            method: 'PUT',
+            path: '/funnel/records',
+            body,
+            authorization,
+        })
+    }
+
+    @Delete('funnel/records/:recordId')
+    @HttpCode(HttpStatus.NO_CONTENT)
+    @ApiOperation({
+        summary: 'Remove a funnel record: its weeks show what Tailor counted again',
+    })
+    @ApiNoContentResponse({
+        description: 'Removed',
+    })
+    @ApiErrors(401, 403, 404)
+    async deleteRecord(
+        @Bearer() authorization: string | undefined,
+        @Param('recordId', uuid('Funnel record')) id: string,
+    ) {
+        await this.upstream.raw(
+            'tracker',
+            {
+                method: 'DELETE',
+                path: `/funnel/records/${id}`,
+                authorization,
+            },
+            'application/json',
+        )
     }
 
     @Get('settings')
@@ -274,34 +352,6 @@ export class AgendaController {
             path: `/tasks/${id}`,
             body,
             authorization,
-        })
-    }
-
-    @Post('import/sheets')
-    @HttpCode(HttpStatus.OK)
-    @RequestBudget(30_000)
-    @ApiOperation({
-        summary: 'Import the owner’s sheets «Воронка», «Собеседования», «Почта: тесты и интервью»',
-        description:
-            'Funnel rows by period (a second import replaces their figures), interviews by company (a company with no application makes one with no vacancy, and the application moves on to the stage), tasks to the one applied application of their company or on their own. Rows imported before are kept. «Скинуть описание» is `GET /pool/needs-text`.',
-    })
-    @ApiOkResponse({
-        standardSchema: sheetsImportResultSchema,
-    })
-    @ApiErrors(400, 401, 403, 413)
-    importSheets(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: documented(sheetsImportSchema),
-        })
-        body: unknown,
-    ) {
-        return this.upstream.json('tracker', {
-            method: 'POST',
-            path: '/imports/sheets',
-            body,
-            authorization,
-            timeoutMs: 25_000,
         })
     }
 

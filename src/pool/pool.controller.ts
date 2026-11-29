@@ -39,9 +39,6 @@ import {
     type KeepAnswer,
     keepAnswerSchema,
     poolListSchema,
-    type QueueFile,
-    queueFileSchema,
-    queueImportViewSchema,
     type RunCv,
     type RunMatch,
     runCvSchema,
@@ -109,8 +106,9 @@ export class PoolController {
 
     @Post()
     @ApiOperation({
-        summary: 'Add a vacancy of the base to the pool',
-        description: '409 with `applicationId` when it is in the pool already.',
+        summary: 'Add an application: to a vacancy of the base, to a link being read (`rawId`), or by its name only',
+        description:
+            '409 with `applicationId` when the vacancy, or the `externalRef`, is in the pool already. `statusAt` and `countInFunnel: false` enter an application afterwards.',
     })
     @ApiCreatedResponse({
         standardSchema: applicationSchema,
@@ -151,28 +149,6 @@ export class PoolController {
             query: queryOf(query),
             authorization,
         })
-    }
-
-    @Post('import')
-    @HttpCode(HttpStatus.OK)
-    @RequestBudget(30_000)
-    @ApiOperation({
-        summary: 'Import the owner’s queue sheet: its links to intake, every row into the pool',
-        description:
-            'One application per row number, with its group, priority, status and notes; a row with a link waits for its vacancy and gets it when the link is read and parsed. A second import sends only links the pool has no raw item for (`intake: all` sends every link again) and leaves status, group, priority and notes as the person set them.',
-    })
-    @ApiOkResponse({
-        standardSchema: queueImportViewSchema,
-    })
-    @ApiErrors(400, 401, 403, 413)
-    importQueue(
-        @Bearer() authorization: string | undefined,
-        @Body({
-            schema: queueFileSchema,
-        })
-        body: QueueFile,
-    ) {
-        return this.pool.importQueue(body, authorization)
     }
 
     @Get(':id')
